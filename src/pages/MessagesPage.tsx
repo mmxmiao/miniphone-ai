@@ -1,10 +1,11 @@
-import { Search, SlidersHorizontal, X } from 'lucide-react'
+import { Plus, Search, SlidersHorizontal, X } from 'lucide-react'
 import { useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 
 import { ContactAvatar } from '@/components/chat/ContactAvatar'
 import { ConversationRow } from '@/components/chat/ConversationRow'
 import { ScrollArea } from '@/components/ui/scroll-area'
+import { useMessageSearch } from '@/hooks/useMessageSearch'
 import { useChatStore } from '@/stores/chatStore'
 
 export function MessagesPage() {
@@ -13,6 +14,8 @@ export function MessagesPage() {
 
   const conversations = useChatStore((s) => s.conversations)
   const contacts = useChatStore((s) => s.contacts)
+  const hydrated = useChatStore((s) => s.hydrated)
+  const searchHits = useMessageSearch(query, hydrated)
 
   const contactMap = useMemo(
     () => new Map(contacts.map((c) => [c.id, c])),
@@ -22,12 +25,6 @@ export function MessagesPage() {
   const unreadTotal = useMemo(
     () => conversations.reduce((sum, c) => sum + c.unread, 0),
     [conversations],
-  )
-
-  const newMatches = useMemo(
-    () =>
-      conversations.filter((conv) => contactMap.get(conv.contactId)?.isNewMatch),
-    [conversations, contactMap],
   )
 
   const sorted = useMemo(() => {
@@ -40,10 +37,11 @@ export function MessagesPage() {
         const contact = contactMap.get(conv.contactId)
         return (
           contact?.name.toLowerCase().includes(q) ||
-          conv.lastMessage.toLowerCase().includes(q)
+          conv.lastMessage.toLowerCase().includes(q) ||
+          searchHits.has(conv.id)
         )
       })
-  }, [conversations, contactMap, query, unreadOnly])
+  }, [conversations, contactMap, query, unreadOnly, searchHits])
 
   return (
     <div className="flex min-h-0 flex-1 flex-col bg-background">
@@ -87,8 +85,8 @@ export function MessagesPage() {
             type="text"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder="搜索联系人或聊天记录"
-            className="w-full bg-transparent text-[14px] text-foreground outline-none placeholder:text-muted-foreground/85"
+            placeholder="搜索角色或聊天记录"
+            className="w-full bg-transparent text-[16px] text-foreground outline-none placeholder:text-muted-foreground/85"
           />
           {query ? (
             <button
@@ -105,32 +103,46 @@ export function MessagesPage() {
 
       <ScrollArea className="min-h-0 flex-1">
         <div className="pb-6">
-          {/* 新匹配 */}
-          {!query.trim() && !unreadOnly && newMatches.length > 0 ? (
+          {/* 我的角色快捷栏：首位为虚线加号新建入口，后接我的小助手与自建角色 */}
+          {!query.trim() && !unreadOnly ? (
             <section className="mb-5">
               <div className="flex items-center justify-between px-6">
                 <h2 className="text-[13.5px] font-medium text-muted-foreground">
-                  新匹配
+                  我的角色
                 </h2>
                 <span className="text-[13px] font-medium text-badge-soft-fg">
-                  {newMatches.length} 位
+                  {contacts.length} 位
                 </span>
               </div>
 
               <div className="no-scrollbar mt-3.5 flex gap-5 overflow-x-auto px-6 pb-1">
-                {newMatches.map((conv, idx) => {
-                  const contact = contactMap.get(conv.contactId)
-                  if (!contact) return null
+                {/* 首位：虚线圆圈 + 加号，点击新增角色 */}
+                <Link
+                  to="/contacts/new"
+                  aria-label="新建角色"
+                  className="flex w-[70px] shrink-0 flex-col items-center gap-2 transition-transform active:scale-95"
+                >
+                  <span className="flex size-[67px] items-center justify-center rounded-full border-[1.5px] border-dashed border-muted-foreground/45 bg-secondary/45 text-muted-foreground transition-colors active:bg-secondary">
+                    <Plus className="size-6 stroke-[1.8]" />
+                  </span>
+                  <span className="w-full truncate text-center text-[13px] font-medium text-muted-foreground">
+                    新建角色
+                  </span>
+                </Link>
+
+                {contacts.map((contact) => {
+                  const conv = conversations.find((c) => c.contactId === contact.id)
+                  const target = conv ? `/chat/${conv.id}` : `/chat/${contact.id}`
                   return (
                     <Link
-                      key={conv.id}
-                      to={`/chat/${conv.id}`}
+                      key={contact.id}
+                      to={target}
                       className="flex w-[70px] shrink-0 flex-col items-center gap-2 transition-transform active:scale-95"
                     >
                       <ContactAvatar
                         contact={contact}
                         size="lg"
-                        ring={idx < 2 ? 'accent' : 'muted'}
+                        ring={contact.isAssistant ? 'accent' : 'muted'}
                       />
                       <span className="w-full truncate text-center text-[13px] font-medium text-foreground/90">
                         {contact.name}
@@ -160,17 +172,22 @@ export function MessagesPage() {
                       key={conversation.id}
                       conversation={conversation}
                       contact={contact}
+                      snippet={
+                        query.trim()
+                          ? searchHits.get(conversation.id)?.snippet
+                          : undefined
+                      }
                     />
                   )
                 })}
               </div>
-            ) : (
+            ) : hydrated ? (
               <div className="py-16 text-center">
                 <p className="text-[14px] text-muted-foreground">
                   {unreadOnly ? '暂无未读消息' : '没有找到匹配的对话'}
                 </p>
               </div>
-            )}
+            ) : null}
           </section>
         </div>
       </ScrollArea>

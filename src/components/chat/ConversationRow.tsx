@@ -7,9 +7,15 @@ import type { Contact, Conversation } from '@/types/chat'
 type ConversationRowProps = {
   conversation: Conversation
   contact: Contact
+  /** 搜索聊天记录命中的片段，有值时替代最后一条消息展示 */
+  snippet?: string
 }
 
-export function ConversationRow({ conversation, contact }: ConversationRowProps) {
+export function ConversationRow({
+  conversation,
+  contact,
+  snippet,
+}: ConversationRowProps) {
   const hasUnread = conversation.unread > 0
 
   return (
@@ -54,7 +60,7 @@ export function ConversationRow({ conversation, contact }: ConversationRowProps)
                 : 'text-muted-foreground',
             )}
           >
-            {conversation.lastMessage}
+            {snippet ?? conversation.lastMessage}
           </p>
 
           {hasUnread ? (

@@ -1,5 +1,7 @@
-import { useState } from 'react'
+import { Sparkles } from 'lucide-react'
+import { useEffect, useState } from 'react'
 
+import { getImageObjectUrl, revokeObjectUrl } from '@/lib/db'
 import { cn } from '@/lib/utils'
 import type { AvatarPalette, Contact } from '@/types/chat'
 
@@ -28,16 +30,50 @@ const paletteStyles: Record<AvatarPalette, { bg: string; text: string }> = {
 
 type ContactAvatarProps = {
   contact: Contact
-  size?: 'sm' | 'md' | 'lg'
+  size?: 'xs' | 'sm' | 'md' | 'lg'
   ring?: 'none' | 'muted' | 'accent'
   showOnline?: boolean
   className?: string
 }
 
 const sizeMap = {
+  xs: 'size-8 text-xs',
   sm: 'size-10 text-sm',
   md: 'size-[54px] text-[16px]',
   lg: 'size-[62px] text-[18px]',
+}
+
+const assistantIconSize = {
+  xs: 'size-4',
+  sm: 'size-[18px]',
+  md: 'size-6',
+  lg: 'size-[26px]',
+}
+
+function useLocalAvatar(imageId: string | undefined) {
+  const [url, setUrl] = useState<string | undefined>(undefined)
+
+  useEffect(() => {
+    if (!imageId) return
+    let active = true
+    let created: string | undefined
+    getImageObjectUrl(imageId)
+      .then((next) => {
+        if (!active) {
+          if (next) revokeObjectUrl(next)
+          return
+        }
+        created = next
+        setUrl(next)
+      })
+      .catch(() => undefined)
+    return () => {
+      active = false
+      if (created) revokeObjectUrl(created)
+    }
+  }, [imageId])
+
+  return imageId ? url : undefined
 }
 
 export function ContactAvatar({
@@ -48,8 +84,10 @@ export function ContactAvatar({
   className,
 }: ContactAvatarProps) {
   const [imgFailed, setImgFailed] = useState(false)
-  const style = paletteStyles[contact.palette]
-  const showImage = Boolean(contact.avatarUrl && !imgFailed)
+  const localUrl = useLocalAvatar(contact.avatarImageId)
+  const style = paletteStyles[contact.palette] ?? paletteStyles.mist
+  const resolvedSrc = localUrl ?? contact.avatarUrl
+  const showImage = Boolean(resolvedSrc && !imgFailed && !contact.isAssistant)
 
   return (
     <div
@@ -63,14 +101,17 @@ export function ContactAvatar({
       <div
         className={cn(
           'relative flex items-center justify-center overflow-hidden rounded-full bg-gradient-to-br font-medium select-none',
-          style.bg,
-          style.text,
+          contact.isAssistant
+            ? 'from-[#222226] to-[#3B3B42] text-white dark:from-[#E8E8ED] dark:to-[#CFCFD6] dark:text-[#161618]'
+            : [style.bg, style.text],
           sizeMap[size],
         )}
       >
-        {showImage ? (
+        {contact.isAssistant ? (
+          <Sparkles className={cn(assistantIconSize[size], 'stroke-[1.85]')} />
+        ) : showImage ? (
           <img
-            src={contact.avatarUrl}
+            src={resolvedSrc}
             alt={contact.name}
             loading="lazy"
             decoding="async"
@@ -78,7 +119,7 @@ export function ContactAvatar({
             className="size-full object-cover"
           />
         ) : (
-          <span>{contact.name.slice(0, 1)}</span>
+          <span>{contact.name.slice(0, 1) || '?'}</span>
         )}
       </div>
 

@@ -1,4 +1,4 @@
-import { MessageCircle } from 'lucide-react'
+import { MessageCircle, Plus } from 'lucide-react'
 import { Link } from 'react-router-dom'
 
 import { ContactAvatar } from '@/components/chat/ContactAvatar'
@@ -19,24 +19,41 @@ export function ContactsPage() {
             {contacts.length} 位
           </span>
         }
+        trailing={
+          <Link
+            to="/contacts/new"
+            aria-label="新建角色"
+            title="新建角色"
+            className="flex size-9 items-center justify-center rounded-full text-foreground/80 transition-colors hover:bg-secondary active:scale-95"
+          >
+            <Plus className="size-5 stroke-[1.9]" />
+          </Link>
+        }
       />
 
       <ScrollArea className="min-h-0 flex-1">
         <div className="space-y-1 px-4 pb-6">
           {contacts.map((contact) => {
             const conv = conversations.find((c) => c.contactId === contact.id)
-            const content = (
-              <>
+            const target = conv ? `/chat/${conv.id}` : `/chat/${contact.id}`
+            return (
+              <Link
+                key={contact.id}
+                to={target}
+                className="group flex items-center gap-3.5 rounded-2xl px-2 py-3 transition-colors active:bg-secondary/80"
+              >
                 <ContactAvatar contact={contact} size="md" showOnline />
                 <div className="min-w-0 flex-1">
-                  <p className="truncate text-[16px] font-semibold tracking-[-0.015em] text-foreground">
-                    {contact.name}
-                    {contact.age ? (
-                      <span className="font-normal text-foreground/75">
-                        , {contact.age}
+                  <div className="flex items-center gap-1.5">
+                    <p className="truncate text-[16px] font-semibold tracking-[-0.015em] text-foreground">
+                      {contact.name}
+                    </p>
+                    {contact.isAssistant ? (
+                      <span className="shrink-0 rounded-full bg-secondary px-2 py-0.5 text-[11px] font-medium text-muted-foreground">
+                        助手
                       </span>
                     ) : null}
-                  </p>
+                  </div>
                   <p className="mt-0.5 truncate text-[13.5px] text-muted-foreground">
                     {contact.bio}
                   </p>
@@ -44,24 +61,7 @@ export function ContactsPage() {
                 <span className="flex size-9 shrink-0 items-center justify-center rounded-full bg-secondary text-muted-foreground transition-colors group-active:bg-accent group-active:text-primary">
                   <MessageCircle className="size-[17px] stroke-[1.8]" />
                 </span>
-              </>
-            )
-
-            return conv ? (
-              <Link
-                key={contact.id}
-                to={`/chat/${conv.id}`}
-                className="group flex items-center gap-3.5 rounded-2xl px-2 py-3 transition-colors active:bg-secondary/80"
-              >
-                {content}
               </Link>
-            ) : (
-              <div
-                key={contact.id}
-                className="flex items-center gap-3.5 rounded-2xl px-2 py-3"
-              >
-                {content}
-              </div>
             )
           })}
         </div>

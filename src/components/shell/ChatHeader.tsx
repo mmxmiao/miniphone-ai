@@ -1,15 +1,35 @@
-import { ChevronLeft, MoreHorizontal } from 'lucide-react'
+import { BookOpen, ChevronLeft, MessageCircle, MoreHorizontal } from 'lucide-react'
 import { useNavigate } from 'react-router-dom'
 
 import { ContactAvatar } from '@/components/chat/ContactAvatar'
-import type { Contact } from '@/types/chat'
+import { chatModeLabel, oppositeChatMode } from '@/lib/chat/mode'
+import { cn } from '@/lib/utils'
+import type { ChatMode, Contact } from '@/types/chat'
 
 type ChatHeaderProps = {
   contact: Contact
+  mode: ChatMode
+  generating: boolean
+  onSwitchMode: (mode: ChatMode) => void
 }
 
-export function ChatHeader({ contact }: ChatHeaderProps) {
+export function ChatHeader({
+  contact,
+  mode,
+  generating,
+  onSwitchMode,
+}: ChatHeaderProps) {
   const navigate = useNavigate()
+  const nextMode = oppositeChatMode(mode)
+  const ModeIcon = mode === 'scene' ? BookOpen : MessageCircle
+
+  const status = generating
+    ? contact.isAssistant
+      ? '思考中…'
+      : mode === 'scene'
+        ? '剧情生成中…'
+        : '对方正在输入…'
+    : contact.subtitle
 
   return (
     <header
@@ -36,11 +56,30 @@ export function ChatHeader({ contact }: ChatHeaderProps) {
               </span>
             ) : null}
           </p>
-          <p className="mt-0.5 truncate text-[12px] text-muted-foreground">
-            {contact.subtitle}
+          <p
+            className={cn(
+              'mt-0.5 truncate text-[12px]',
+              generating ? 'text-primary/70' : 'text-muted-foreground',
+            )}
+          >
+            {status}
           </p>
         </div>
       </div>
+
+      {!contact.isAssistant ? (
+        <button
+          type="button"
+          disabled={generating}
+          onClick={() => onSwitchMode(nextMode)}
+          aria-label={`当前${chatModeLabel(mode)}模式，点击切换到${chatModeLabel(nextMode)}模式`}
+          title={`切换到${chatModeLabel(nextMode)}模式`}
+          className="flex h-8 shrink-0 items-center gap-1 rounded-full bg-secondary px-3 text-[12.5px] font-medium text-foreground/85 transition-all active:scale-95 disabled:opacity-45"
+        >
+          <ModeIcon className="size-[14px] stroke-[1.9]" />
+          {chatModeLabel(mode)}
+        </button>
+      ) : null}
 
       <button
         type="button"

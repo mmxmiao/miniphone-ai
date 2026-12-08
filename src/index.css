@@ -99,7 +99,17 @@
   html,
   body,
   #root {
-    @apply h-full overscroll-none bg-background;
+    @apply fixed inset-0 h-full w-full overscroll-none bg-background;
+    overflow: clip;
+    touch-action: manipulation;
+    -webkit-text-size-adjust: 100%;
+    text-size-adjust: 100%;
+  }
+
+  input,
+  textarea,
+  select {
+    font-size: 16px;
   }
 
   body {
@@ -126,6 +136,22 @@
 
 .no-scrollbar::-webkit-scrollbar {
   display: none;
+}
+
+.app-viewport {
+  --vv-h: 100%;
+  --vv-top: 0px;
+  --composer-pad-bottom: max(0.75rem, var(--safe-bottom));
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  width: 100%;
+  height: var(--vv-h);
+  transform: translateY(var(--vv-top));
+  will-change: transform, height;
+  overflow: clip;
+  contain: layout paint;
 }
 
 @keyframes typing-dot {

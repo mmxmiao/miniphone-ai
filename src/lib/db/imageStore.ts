@@ -1,3 +1,5 @@
+import { createId } from '@/lib/id'
+
 import { getDb } from './client'
 import type { ImageRecord } from './types'
 
@@ -7,7 +9,7 @@ export type SaveImageOptions = {
 }
 
 function newImageId(): string {
-  return crypto.randomUUID()
+  return createId()
 }
 
 export async function saveImageBlob(

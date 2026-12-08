@@ -6,3 +6,15 @@ export interface ImageRecord {
   createdAt: number
   updatedAt: number
 }
+
+export interface KvRecord {
+  key: string
+  value: unknown
+}
+
+export interface MessageSearchHit {
+  conversationId: string
+  messageId: string
+  content: string
+  createdAt: number
+}
