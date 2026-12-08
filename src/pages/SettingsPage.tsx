@@ -1,4 +1,4 @@
-import { Bell, ChevronRight, Database, KeyRound, Palette } from 'lucide-react'
+import { Bell, ChevronRight, Database, KeyRound, Palette, UserRound } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
 import { useNavigate } from 'react-router-dom'
 
@@ -20,6 +20,7 @@ export function SettingsPage() {
   const navigate = useNavigate()
   const apiConfig = useSettingsStore((s) => s.apiConfig)
   const loaded = useSettingsStore((s) => s.loaded)
+  const userProfile = useSettingsStore((s) => s.userProfile)
   const persistent = useChatStore((s) => s.persistent)
 
   const apiDesc = !loaded
@@ -45,6 +46,12 @@ export function SettingsPage() {
     {
       title: '体验',
       items: [
+        {
+          icon: UserRound,
+          title: '我的资料',
+          desc: `${userProfile.name} · 聊天头像与昵称`,
+          to: '/settings/profile',
+        },
         { icon: Palette, title: '外观', desc: '纯白极简 · 跟随系统深浅' },
         { icon: Bell, title: '通知', desc: '消息提醒偏好' },
       ],

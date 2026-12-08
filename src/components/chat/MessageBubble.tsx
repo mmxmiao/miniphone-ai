@@ -6,6 +6,7 @@ import { ContactAvatar } from '@/components/chat/ContactAvatar'
 import { splitBubbles } from '@/lib/chat/text'
 import { getImageObjectUrl, revokeObjectUrl } from '@/lib/db'
 import { cn } from '@/lib/utils'
+import { userProfileAsContact, type UserProfile } from '@/lib/user/profile'
 import type { CharacterDraft, ChatMessage, Contact } from '@/types/chat'
 
 export type DraftAction = 'modify' | 'create' | 'enter-im' | 'enter-scene'
@@ -13,14 +14,15 @@ export type DraftAction = 'modify' | 'create' | 'enter-im' | 'enter-scene'
 type MessageBubbleProps = {
   message: ChatMessage
   contact: Contact
+  userProfile: UserProfile
   onRetry?: (messageId: string) => void
   onDraftAction?: (messageId: string, draft: CharacterDraft, action: DraftAction) => void
 }
 
 const AI_BUBBLE =
-  'max-w-[min(74%,19.5rem)] rounded-[22px] bg-secondary text-foreground'
+  'max-w-[min(100%,19.5rem)] rounded-[22px] bg-secondary text-foreground'
 const USER_BUBBLE =
-  'max-w-[min(78%,20.5rem)] rounded-[22px] rounded-br-[6px] bg-primary text-primary-foreground'
+  'max-w-[min(100%,19.5rem)] rounded-[22px] rounded-br-[6px] bg-[var(--user-bubble)] text-[var(--user-bubble-foreground)]'
 const BUBBLE_BASE =
   'min-w-0 overflow-hidden text-[15px] leading-[1.58] tracking-[-0.005em] break-words'
 
@@ -116,13 +118,13 @@ function AssistantRow({
   showAvatar: boolean
 }) {
   return (
-    <div className="flex w-full items-start gap-2.5">
+    <div className="flex w-full items-start gap-2.5 pr-[46px]">
       {showAvatar ? (
-        <ContactAvatar contact={contact} size="xs" className="mt-0.5" />
+        <ContactAvatar contact={contact} size="xs" className="mt-0.5 shrink-0" />
       ) : (
-        <span aria-hidden className="size-8 shrink-0" />
+        <span aria-hidden className="size-9 shrink-0" />
       )}
-      {children}
+      <div className="flex min-w-0 flex-1 justify-start">{children}</div>
     </div>
   )
 }
@@ -223,7 +225,7 @@ function CharacterDraftBubble({
       ) : null}
 
       <AssistantRow contact={contact} showAvatar={!hasIntro}>
-        <article className="min-w-0 flex-1 max-w-[min(86%,22rem)] overflow-hidden rounded-[22px] border border-border/90 bg-background p-4 shadow-[0_2px_10px_rgba(0,0,0,0.03)]">
+        <article className="min-w-0 flex-1 max-w-[min(100%,22rem)] overflow-hidden rounded-[22px] border border-border/90 bg-background p-4 shadow-[0_2px_10px_rgba(0,0,0,0.03)]">
           {/* 角色头 */}
           <div className="flex items-center gap-3">
             <ContactAvatar contact={previewContact} size="sm" />
@@ -276,7 +278,7 @@ function CharacterDraftBubble({
                 <button
                   type="button"
                   onClick={() => onDraftAction?.(message.id, draft, 'enter-im')}
-                  className="flex-1 rounded-full bg-primary px-3.5 py-2 text-[13px] font-medium text-primary-foreground transition-transform active:scale-95"
+                  className="flex-1 rounded-full bg-[var(--user-bubble)] px-3.5 py-2 text-[13px] font-medium text-[var(--user-bubble-foreground)] transition-transform active:scale-95"
                 >
                   线上聊天
                 </button>
@@ -307,14 +309,14 @@ function CharacterDraftBubble({
                 <button
                   type="button"
                   onClick={() => onDraftAction?.(message.id, draft, 'enter-im')}
-                  className="rounded-full bg-primary px-3.5 py-1.5 text-[13px] font-medium text-primary-foreground transition-transform active:scale-95"
+                  className="rounded-full bg-[var(--user-bubble)] px-3.5 py-1.5 text-[13px] font-medium text-[var(--user-bubble-foreground)] transition-transform active:scale-95"
                 >
                   线上开聊
                 </button>
                 <button
                   type="button"
                   onClick={() => onDraftAction?.(message.id, draft, 'enter-scene')}
-                  className="rounded-full bg-primary/90 px-3.5 py-1.5 text-[13px] font-medium text-primary-foreground transition-transform active:scale-95"
+                  className="rounded-full bg-[var(--user-bubble)]/90 px-3.5 py-1.5 text-[13px] font-medium text-[var(--user-bubble-foreground)] transition-transform active:scale-95"
                 >
                   剧情开聊
                 </button>
@@ -345,7 +347,7 @@ function ErrorMessage({
       <div
         className={cn(
           BUBBLE_BASE,
-          'max-w-[min(82%,21rem)] rounded-[22px] rounded-bl-[6px] border border-destructive/25 bg-destructive/[0.06] px-4 py-2.5',
+          'max-w-[min(100%,21rem)] rounded-[22px] rounded-bl-[6px] border border-destructive/25 bg-destructive/[0.06] px-4 py-2.5',
         )}
       >
         {partial ? (
@@ -360,7 +362,7 @@ function ErrorMessage({
             <button
               type="button"
               onClick={() => navigate('/settings/api')}
-              className="rounded-full bg-primary px-3.5 py-1.5 text-[13px] font-medium text-primary-foreground transition-transform active:scale-95"
+              className="rounded-full bg-[var(--user-bubble)] px-3.5 py-1.5 text-[13px] font-medium text-[var(--user-bubble-foreground)] transition-transform active:scale-95"
             >
               去设置
             </button>
@@ -381,36 +383,46 @@ function ErrorMessage({
   )
 }
 
-function UserMessage({ message }: { message: ChatMessage }) {
+function UserMessage({
+  message,
+  userProfile,
+}: {
+  message: ChatMessage
+  userProfile: UserProfile
+}) {
   const imageUrl = useMessageImage(message.imageId)
   const hasText = message.content.length > 0
   const isImage = message.kind === 'image'
+  const userContact = userProfileAsContact(userProfile)
 
   return (
-    <div className="flex w-full justify-end">
-      <div
-        className={cn(
-          BUBBLE_BASE,
-          USER_BUBBLE,
-          isImage && !hasText ? 'p-1.5' : 'px-4 py-2.5',
-        )}
-      >
-        {isImage ? (
-          imageUrl ? (
-            <img
-              src={imageUrl}
-              alt="聊天图片"
-              className={cn(
-                'max-h-64 w-full rounded-[16px] object-cover',
-                hasText && 'mb-2',
-              )}
-            />
-          ) : (
-            <span className="block h-32 w-44 animate-pulse rounded-[16px] bg-primary-foreground/15" />
-          )
-        ) : null}
-        {hasText ? <p className="whitespace-pre-wrap">{message.content}</p> : null}
+    <div className="flex w-full items-start justify-end gap-2.5 pl-[46px]">
+      <div className="flex min-w-0 flex-1 justify-end">
+        <div
+          className={cn(
+            BUBBLE_BASE,
+            USER_BUBBLE,
+            isImage && !hasText ? 'p-1.5' : 'px-4 py-2.5',
+          )}
+        >
+          {isImage ? (
+            imageUrl ? (
+              <img
+                src={imageUrl}
+                alt="聊天图片"
+                className={cn(
+                  'max-h-64 w-full rounded-[16px] object-cover',
+                  hasText && 'mb-2',
+                )}
+              />
+            ) : (
+              <span className="block h-32 w-44 animate-pulse rounded-[16px] bg-foreground/10" />
+            )
+          ) : null}
+          {hasText ? <p className="whitespace-pre-wrap">{message.content}</p> : null}
+        </div>
       </div>
+      <ContactAvatar contact={userContact} size="xs" className="mt-0.5 shrink-0" />
     </div>
   )
 }
@@ -418,11 +430,14 @@ function UserMessage({ message }: { message: ChatMessage }) {
 function MessageBubbleImpl({
   message,
   contact,
+  userProfile,
   onRetry,
   onDraftAction,
 }: MessageBubbleProps) {
   if (message.kind === 'modeSwitch') return <ModeDivider message={message} />
-  if (message.role === 'user') return <UserMessage message={message} />
+  if (message.role === 'user') {
+    return <UserMessage message={message} userProfile={userProfile} />
+  }
   if (message.status === 'error') {
     return <ErrorMessage message={message} contact={contact} onRetry={onRetry} />
   }

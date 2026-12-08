@@ -3,17 +3,23 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react
 import { MessageBubble, type DraftAction } from '@/components/chat/MessageBubble'
 import { useAppViewport } from '@/components/shell/AppViewport'
 import { formatDayLabel, isSameDay } from '@/lib/utils'
+import type { UserProfile } from '@/lib/user/profile'
 import type { CharacterDraft, ChatMessage, Contact } from '@/types/chat'
 
 type MessageListProps = {
   messages: ChatMessage[]
   contact: Contact
+  userProfile: UserProfile
   /** 更早之前是否还有历史 */
   hasMore: boolean
   /** 向上翻页，返回新加载的条数 */
   onLoadOlder: () => Promise<number>
   onRetry: (messageId: string) => void
   onDraftAction?: (messageId: string, draft: CharacterDraft, action: DraftAction) => void
+  /** 底部扩展抽屉是否打开，用于预留底部留白 */
+  composerExpanded?: boolean
+  /** 轻点消息区域时回调（用于收起底部面板） */
+  onDismissComposer?: () => void
 }
 
 /** 距离顶部多少像素时开始加载更早的消息 */
@@ -22,10 +28,13 @@ const LOAD_OLDER_THRESHOLD = 120
 export function MessageList({
   messages,
   contact,
+  userProfile,
   hasMore,
   onLoadOlder,
   onRetry,
   onDraftAction,
+  composerExpanded = false,
+  onDismissComposer,
 }: MessageListProps) {
   const listRef = useRef<HTMLDivElement>(null)
   const contentRef = useRef<HTMLDivElement>(null)
@@ -160,12 +169,18 @@ export function MessageList({
         ) {
           active.blur()
         }
+        onDismissComposer?.()
       }}
       className="min-h-0 flex-1 overflow-x-hidden overflow-y-auto overscroll-contain bg-background [-webkit-overflow-scrolling:touch]"
     >
       <div
         ref={contentRef}
-        className="flex min-h-full flex-col gap-3 px-4 pt-4 pb-24"
+        className={
+          composerExpanded
+            ? 'flex min-h-full flex-col gap-3 px-4 pb-[296px] transition-[padding-bottom] duration-200 ease-out'
+            : 'flex min-h-full flex-col gap-3 px-4 pb-24 transition-[padding-bottom] duration-200 ease-out'
+        }
+        style={{ paddingTop: 'calc(max(0.7rem, var(--safe-top)) + 58px)' }}
       >
         {hasMore ? (
           <div className="flex justify-center py-1 text-[12px] text-muted-foreground/70">
@@ -196,6 +211,7 @@ export function MessageList({
               <MessageBubble
                 message={message}
                 contact={contact}
+                userProfile={userProfile}
                 onRetry={isLast ? onRetry : undefined}
                 onDraftAction={onDraftAction}
               />

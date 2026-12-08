@@ -29,6 +29,9 @@
   --badge-soft: #f6eff0;
   --badge-soft-fg: #8c5a56;
   --online: #5ea373;
+  --champagne-icon: #b57d70;
+  --user-bubble: #3f3f46;
+  --user-bubble-foreground: #ffffff;
 
   --safe-bottom: env(safe-area-inset-bottom, 0px);
   --safe-top: env(safe-area-inset-top, 0px);
@@ -59,6 +62,9 @@
     --badge-soft: #272022;
     --badge-soft-fg: #dfb8b4;
     --online: #6db884;
+    --champagne-icon: #e5c3b8;
+    --user-bubble: #323238;
+    --user-bubble-foreground: #f4f4f6;
   }
 }
 

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
 
 import type { DraftAction } from '@/components/chat/MessageBubble'
@@ -10,13 +10,16 @@ import {
 } from '@/components/shell/ChatComposer'
 import { ChatHeader } from '@/components/shell/ChatHeader'
 import { useChatStore } from '@/stores/chatStore'
+import { useSettingsStore } from '@/stores/settingsStore'
 import type { CharacterDraft, ChatMode } from '@/types/chat'
 
 export function ChatPage() {
   const { conversationId = '' } = useParams()
   const navigate = useNavigate()
   const composerRef = useRef<ChatComposerHandle>(null)
+  const [composerExpanded, setComposerExpanded] = useState(false)
 
+  const userProfile = useSettingsStore((s) => s.userProfile)
   const hydrated = useChatStore((s) => s.hydrated)
   const conversation = useChatStore((s) =>
     s.conversations.find((c) => c.id === conversationId),
@@ -92,6 +95,10 @@ export function ChatPage() {
     [createCharacterFromDraft, openCharacterFromDraft, navigate],
   )
 
+  const handleDismissComposer = useCallback(() => {
+    composerRef.current?.closePanel()
+  }, [])
+
   if (!hydrated || !conversation || !contact) {
     return null
   }
@@ -100,21 +107,24 @@ export function ChatPage() {
 
   return (
     <AppViewport>
-      <ChatHeader
-        contact={contact}
-        mode={conversation.mode}
-        generating={generating}
-        onSwitchMode={handleSwitchMode}
-      />
       <div className="relative flex min-h-0 flex-1 flex-col">
+        <ChatHeader
+          contact={contact}
+          mode={conversation.mode}
+          generating={generating}
+          onSwitchMode={handleSwitchMode}
+        />
         {messages ? (
           <MessageList
             messages={messages}
             contact={contact}
+            userProfile={userProfile}
             hasMore={hasMore}
             onLoadOlder={handleLoadOlder}
             onRetry={handleRetry}
             onDraftAction={isAssistant ? handleDraftAction : undefined}
+            composerExpanded={composerExpanded}
+            onDismissComposer={handleDismissComposer}
           />
         ) : (
           <div className="min-h-0 flex-1 bg-background" />
@@ -127,6 +137,7 @@ export function ChatPage() {
           onSend={(payload) => void sendMessage(conversationId, payload)}
           onContinue={() => void continueStory(conversationId)}
           onStop={() => stopGeneration(conversationId)}
+          onPanelOpenChange={setComposerExpanded}
         />
       </div>
     </AppViewport>

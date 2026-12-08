@@ -37,7 +37,7 @@ type ContactAvatarProps = {
 }
 
 const sizeMap = {
-  xs: 'size-8 text-xs',
+  xs: 'size-9 text-[13px]',
   sm: 'size-10 text-sm',
   md: 'size-[54px] text-[16px]',
   lg: 'size-[62px] text-[18px]',

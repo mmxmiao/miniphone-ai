@@ -7,6 +7,7 @@ import { ChatPage } from '@/pages/ChatPage'
 import { ContactsPage } from '@/pages/ContactsPage'
 import { MessagesPage } from '@/pages/MessagesPage'
 import { NewCharacterPage } from '@/pages/NewCharacterPage'
+import { ProfileSettingsPage } from '@/pages/ProfileSettingsPage'
 import { SettingsPage } from '@/pages/SettingsPage'
 import { useChatStore } from '@/stores/chatStore'
 import { useSettingsStore } from '@/stores/settingsStore'
@@ -28,6 +29,7 @@ function App() {
           <Route path="/settings" element={<SettingsPage />} />
         </Route>
         <Route path="/settings/api" element={<ApiSettingsPage />} />
+        <Route path="/settings/profile" element={<ProfileSettingsPage />} />
         <Route path="/contacts/new" element={<NewCharacterPage />} />
         <Route path="/chat/:conversationId" element={<ChatPage />} />
         <Route path="*" element={<Navigate to="/messages" replace />} />

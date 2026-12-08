@@ -6,28 +6,39 @@ import {
   removeApiConfig,
 } from '@/lib/api/config'
 import type { ApiConfig } from '@/lib/api/types'
+import {
+  DEFAULT_USER_PROFILE,
+  loadUserProfile,
+  persistUserProfile,
+  type UserProfile,
+} from '@/lib/user/profile'
 
 interface SettingsState {
   apiConfig: ApiConfig | null
+  userProfile: UserProfile
   /** 是否已从 IndexedDB 读取过配置，避免首屏误判为「未配置」 */
   loaded: boolean
   load: () => Promise<void>
   saveApiConfig: (config: ApiConfig) => Promise<void>
   clearApiConfig: () => Promise<void>
+  saveUserProfile: (profile: UserProfile) => Promise<void>
 }
 
 let loadPromise: Promise<void> | null = null
 
 export const useSettingsStore = create<SettingsState>((set) => ({
   apiConfig: null,
+  userProfile: DEFAULT_USER_PROFILE,
   loaded: false,
 
   load: () => {
     if (!loadPromise) {
-      loadPromise = loadApiConfig()
-        .then((apiConfig) => set({ apiConfig, loaded: true }))
+      loadPromise = Promise.all([loadApiConfig(), loadUserProfile()])
+        .then(([apiConfig, userProfile]) =>
+          set({ apiConfig, userProfile, loaded: true }),
+        )
         .catch((error) => {
-          console.error('[miniphone-ai] 读取 API 配置失败', error)
+          console.error('[miniphone-ai] 读取设置失败', error)
           set({ loaded: true })
         })
     }
@@ -42,5 +53,10 @@ export const useSettingsStore = create<SettingsState>((set) => ({
   clearApiConfig: async () => {
     await removeApiConfig()
     set({ apiConfig: null })
+  },
+
+  saveUserProfile: async (profile) => {
+    await persistUserProfile(profile)
+    set({ userProfile: profile, loaded: true })
   },
 }))
