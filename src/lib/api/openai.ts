@@ -414,6 +414,7 @@ export async function requestChatCompletion(
 
   const working: ChatCompletionMessage[] = [...messages]
   let activeTools = options.tools && options.tools.length > 0 ? options.tools : undefined
+  let foldedTrailingSystem = false
   let executedAnyTool = false
 
   for (let round = 0; round < MAX_TOOL_ROUNDS; round += 1) {
@@ -433,6 +434,33 @@ export async function requestChatCompletion(
       ) {
         activeTools = undefined
         continue
+      }
+      // 某些严格接口不允许末尾出现额外的 system 消息，400 时自动并入首条 system 重试
+      if (
+        !foldedTrailingSystem &&
+        step.code === 'http' &&
+        step.status === 400 &&
+        working.slice(1).some((m) => m.role === 'system')
+      ) {
+        const extraSystems = working
+          .slice(1)
+          .filter((m) => m.role === 'system' && typeof m.content === 'string')
+          .map((m) => String(m.content))
+        if (extraSystems.length > 0 && working[0]?.role === 'system') {
+          const rest = working.slice(1).filter((m) => m.role !== 'system')
+          const baseSys = typeof working[0].content === 'string' ? working[0].content : ''
+          working.splice(
+            0,
+            working.length,
+            {
+              role: 'system',
+              content: [baseSys, ...extraSystems].filter(Boolean).join('\n\n'),
+            },
+            ...rest,
+          )
+          foldedTrailingSystem = true
+          continue
+        }
       }
       return {
         ok: false,

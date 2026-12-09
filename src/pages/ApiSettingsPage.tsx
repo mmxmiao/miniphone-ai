@@ -1,14 +1,17 @@
-import { ChevronLeft, Eye, EyeOff, Loader2 } from 'lucide-react'
+import { ChevronLeft, Eye, EyeOff, Loader2, Sparkles } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 
 import { AppViewport } from '@/components/shell/AppViewport'
 import { ScrollArea } from '@/components/ui/scroll-area'
 import {
+  API_PROVIDER_PRESETS,
   DEFAULT_API_DRAFT,
+  matchProviderPreset,
   normalizeApiConfig,
   validateApiConfigDraft,
   type ApiConfigErrors,
+  type ApiProviderPreset,
 } from '@/lib/api/config'
 import { listModels } from '@/lib/api/openai'
 import type { ApiConfig, VisionMode } from '@/lib/api/types'
@@ -90,9 +93,23 @@ function ApiSettingsForm() {
 
   useEffect(() => () => modelsAbortRef.current?.abort(), [])
 
+  const activePreset = matchProviderPreset(draft.baseUrl)
+
   function patch(next: Partial<Draft>) {
     setDraft((current) => ({ ...current, ...next }))
     setNotice(null)
+  }
+
+  function applyPreset(preset: ApiProviderPreset) {
+    setDraft((current) => ({
+      ...current,
+      baseUrl: preset.baseUrl,
+      model: preset.defaultModel,
+    }))
+    setErrors((prev) => ({ ...prev, baseUrl: undefined, model: undefined }))
+    setModels([])
+    setModelsStatus({ type: 'idle' })
+    setNotice(`已填入 ${preset.label} 预设，粘贴 API Key 后点击保存即可开聊`)
   }
 
   async function handleFetchModels() {
@@ -180,6 +197,49 @@ function ApiSettingsForm() {
             发送消息会按该服务商的计费规则产生费用。
           </p>
 
+          {/* 一键服务商预设 */}
+          <section className="space-y-2.5">
+            <div className="flex items-center justify-between">
+              <span className="flex items-center gap-1.5 text-[13px] font-medium text-foreground/85">
+                <Sparkles className="size-3.5 text-[var(--champagne-icon)]" />
+                一键填入常见服务商
+              </span>
+              <span className="text-[11.5px] text-muted-foreground">
+                填完只差粘 Key
+              </span>
+            </div>
+            <div className="grid grid-cols-3 gap-2">
+              {API_PROVIDER_PRESETS.map((preset) => {
+                const selected = activePreset?.id === preset.id
+                return (
+                  <button
+                    key={preset.id}
+                    type="button"
+                    onClick={() => applyPreset(preset)}
+                    className={cn(
+                      'flex flex-col items-start rounded-2xl border px-3 py-2.5 text-left transition-all active:scale-[0.97]',
+                      selected
+                        ? 'border-foreground/30 bg-badge-soft/75'
+                        : 'border-border/80 bg-secondary/50 hover:bg-secondary/80',
+                    )}
+                  >
+                    <span className="text-[13.5px] font-semibold text-foreground">
+                      {preset.label}
+                    </span>
+                    <span className="mt-0.5 text-[11px] text-muted-foreground">
+                      {preset.tag}
+                    </span>
+                  </button>
+                )
+              })}
+            </div>
+            {activePreset ? (
+              <p className="text-[12px] leading-snug text-badge-soft-fg">
+                {activePreset.hint}
+              </p>
+            ) : null}
+          </section>
+
           <Field
             label="接口地址"
             error={errors.baseUrl}
@@ -255,6 +315,26 @@ function ApiSettingsForm() {
               <p className="mt-2 text-[12.5px] leading-snug text-destructive">
                 {modelsStatus.message}
               </p>
+            ) : null}
+
+            {activePreset && models.length === 0 ? (
+              <div className="mt-2.5 flex flex-wrap gap-1.5">
+                {activePreset.suggestedModels.map((id) => (
+                  <button
+                    key={id}
+                    type="button"
+                    onClick={() => patch({ model: id })}
+                    className={cn(
+                      'rounded-full px-3 py-1 text-[12px] transition-colors',
+                      id === draft.model
+                        ? 'bg-primary text-primary-foreground'
+                        : 'bg-secondary text-foreground/80 active:bg-secondary/70',
+                    )}
+                  >
+                    {id}
+                  </button>
+                ))}
+              </div>
             ) : null}
 
             {models.length > 0 ? (

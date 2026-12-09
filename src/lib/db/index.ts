@@ -29,6 +29,7 @@ export {
   countMessages,
   deleteConversationMessages,
   deleteMessage,
+  deleteMessagesFrom,
   getMessage,
   listMessages,
   listRecentMessages,

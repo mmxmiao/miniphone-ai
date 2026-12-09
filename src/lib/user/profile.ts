@@ -7,6 +7,8 @@ export type UserProfile = {
   name: string
   palette: AvatarPalette
   avatarImageId?: string
+  /** 全局「我的人设」，会自动注入所有角色对话上下文 */
+  persona?: string
 }
 
 export const DEFAULT_USER_PROFILE: UserProfile = {
@@ -40,7 +42,11 @@ export function normalizeUserProfile(raw: unknown): UserProfile {
     typeof data.avatarImageId === 'string' && data.avatarImageId.trim()
       ? data.avatarImageId.trim()
       : undefined
-  return { name, palette, avatarImageId }
+  const persona =
+    typeof data.persona === 'string' && data.persona.trim()
+      ? data.persona.trim().slice(0, 2000)
+      : undefined
+  return { name, palette, avatarImageId, persona }
 }
 
 export async function loadUserProfile(): Promise<UserProfile> {

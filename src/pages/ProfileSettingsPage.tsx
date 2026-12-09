@@ -34,6 +34,7 @@ export function ProfileSettingsPage() {
   const [avatarImageId, setAvatarImageId] = useState<string | undefined>(
     stored.avatarImageId,
   )
+  const [persona, setPersona] = useState(stored.persona ?? '')
   const [saving, setSaving] = useState(false)
 
   const previewContact = userProfileAsContact({
@@ -61,6 +62,7 @@ export function ProfileSettingsPage() {
         name: name.trim() || '我',
         palette,
         avatarImageId,
+        persona: persona.trim() || undefined,
       })
       navigate(-1)
     } finally {
@@ -126,6 +128,23 @@ export function ProfileSettingsPage() {
               placeholder="我"
               className="w-full rounded-xl bg-secondary px-3.5 py-2.5 text-[16px] text-foreground outline-none placeholder:text-muted-foreground/75 focus:ring-1 focus:ring-primary/25"
             />
+          </div>
+
+          <div className="space-y-2">
+            <label className="text-[12.5px] font-medium text-muted-foreground">
+              我的人设（自动注入 AI 上下文）
+            </label>
+            <textarea
+              rows={4}
+              maxLength={2000}
+              value={persona}
+              onChange={(e) => setPersona(e.target.value)}
+              placeholder="例如：在读研究生，性格慢热爱吐槽，晚上容易失眠。填写后所有角色都会记住你的身份与设定；也可以在单个角色的资料页单独覆盖。"
+              className="w-full rounded-xl bg-secondary px-3.5 py-3 text-[15px] leading-relaxed text-foreground outline-none placeholder:text-muted-foreground/75 focus:ring-1 focus:ring-primary/25"
+            />
+            <p className="text-[12px] leading-snug text-muted-foreground">
+              留空则不额外注入设定；与角色聊天时，角色会优先使用你在该角色资料页填写的「专属身份」。
+            </p>
           </div>
 
           <div className="space-y-2.5">

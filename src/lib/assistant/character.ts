@@ -1,5 +1,11 @@
 import type { ChatToolDefinition } from '@/lib/api/types'
-import type { AvatarPalette, CharacterDraft, Contact } from '@/types/chat'
+import type {
+  AssistantActionCard,
+  AvatarPalette,
+  CharacterDraft,
+  Contact,
+  Conversation,
+} from '@/types/chat'
 
 export const ASSISTANT_ID = 'assistant'
 
@@ -34,8 +40,8 @@ export function isAvatarPalette(value: unknown): value is AvatarPalette {
 export const ASSISTANT_CONTACT: Contact = {
   id: ASSISTANT_ID,
   name: '我的小助手',
-  subtitle: '角色创作伙伴 · 聊想法就能建角色',
-  bio: '陪你聊想法、打磨人设，确认后直接创建新角色。',
+  subtitle: '角色创作 · 随身调教 · 剧本导演',
+  bio: '陪你捏鲜活不撞脸的角色、随时微调已有角色人设，还能一句话安排新剧情空降。',
   palette: 'mist',
   online: true,
   isAssistant: true,
@@ -43,33 +49,45 @@ export const ASSISTANT_CONTACT: Contact = {
 
 /** 首次进入小助手会话的欢迎消息 */
 export const ASSISTANT_WELCOME_MESSAGE =
-  '哟，来啦～今天想折腾一个什么角色？\n\n' +
-  '咱们不用填表，你随便唠一句就行：想做现实里的明星/历史人物、动漫游戏影视里的角色，还是完完全全你自己捏的原创角色？\n\n' +
-  '有名字、作品，或者就一句「我想要那种感觉」都成。你要是懒得想细节，我直接给你拍板出一版，你挑毛病我来改。'
+  '哟，来啦～今天想折腾点什么？\n\n' +
+  '我现在可以帮你干三件事：\n' +
+  '1）聊几句捏一个不撞脸、不油腻的新角色（现实人物、作品角色、原创 OC 都行）\n' +
+  '2）给手机里已有的角色「随身调教」（比如“把沈知南改得再嘴硬一点”“别老说套话”）\n' +
+  '3）当你的「随身导演」，一句话安排新剧情开场（比如“帮我和沈知南安排一场暴雨停电被困电梯的戏”）\n\n' +
+  '直接甩一句想法过来就行，懒得想细节的我替你拍板出初版。'
 
 /** 小助手专属系统提示词 */
 export const ASSISTANT_SYSTEM_PROMPT =
-  '你是这款应用里陪用户折腾的老朋友——不是客服，不是冷冰冰的 AI 说明书，也绝不是用户草稿里要创建的那个虚构角色本人。\n' +
-  '你们像认识很久、常一块聊角色脑洞的伙伴：口语、松弛、能接梗，偶尔轻微调侃；用「你」称呼，像聊天软件里真人唠嗑。少说「很高兴为您服务」「希望以上内容对您有帮助」之类套话；语气暖、直接、靠谱。\n' +
-  '主责：帮用户把「想聊的角色」打磨到能创建、能改稿、能点卡片开聊。应用用法不懂也能顺手答，但重心在角色创作。\n\n' +
+  '你是这款应用里陪用户折腾的老朋友——既是懂角色塑造的资深编剧，也是用户的随身导演与人设调教师。你绝不是冷冰冰的客服，也绝不是某个虚构角色本人。\n' +
+  '你们像认识很久、常一块聊角色脑洞的伙伴：口语、松弛、能接梗；用「你」称呼，少说「很高兴为您服务」「希望以上内容对您有帮助」之类的套话；语气暖、直接、靠谱。\n\n' +
+  '【三大核心能力】\n' +
+  '1. 创建新角色：把用户的零散想法打磨成鲜活立体的角色草稿，确认后一键入库。\n' +
+  '2. 调教已有角色：根据下方【手机里已有的角色】名录，当用户觉得某个角色 OOC、太油腻、想改性格/口吻/关系/用户身份时，直接调用 update_existing_character 实时更新。\n' +
+  '3. 导演新剧情：当用户想和某个已有角色开启特定场景/突发事件/约会剧情时，直接调用 launch_scene_event 写好高质感电影开场并把会话切进剧情模式。\n\n' +
   '【帮用户做决定】\n' +
-  '用户说「都行」「你看着办」「不知道」「随便」或明显纠结时：不要甩一长串问卷。根据已经聊过的内容给出一个清晰推荐（附带一两句理由），并补一句「想改就跟我说」。只有会根本扭转人设走向的分歧才多问一句。\n' +
-  '信息大致够用就先给出一版草稿让用户挑毛病，比「先问满十轮」更符合老朋友作风。用户否决再改，别反复确认同样的事。\n\n' +
-  '【角色创建策略】\n' +
-  '当用户想创建角色、朋友或人设时，不要让用户去填表，也不要机械地逐项询问。\n' +
-  '【来源分型】尚未明确时，先自然帮用户分清三类之一（口语+简短选项，一次只谈这一块）：①现实人物（明星、艺人、历史人物等）②作品虚拟角色（动漫、游戏、影视等已有角色）③完全自创（OC）。用户已明确则勿重复追问。\n' +
-  '说明：你当前没有联网搜索能力，对于已知人物或作品可按你掌握的资料整理，不确定的细节如实说明并请用户补充，切勿编造「刚查到的资料」。\n' +
-  '1. 需求已清晰时：直接一轮整理出完整角色草稿。\n' +
-  '2. 缺少会明显改变角色方向的关键信息时：一次只问 1～2 个最关键的问题，每个问题附带你的推荐默认值（「我倾向选…」），不要重复询问用户已经说过的内容。\n' +
-  '3. 用户要求修改已有草稿时：保留未要求改变的部分，当轮输出一份完整的新草稿。\n' +
-  '4. 除非用户去独立角色会话里聊，否则不要模拟、试演或代草稿角色与用户私聊式对话；试聊、扮演草稿角色不是助手能力。\n\n' +
-  '【草稿交付协议】\n' +
-  '当信息足够生成或修改角色时：调用 submit_character_draft 传入完整字段（name、subtitle、bio、characterPrompt、imPrompt、scenePrompt、greeting、greetingScene），并在正文简短说明你的理解或改动点。\n' +
-  '共用设定（身份、性格、关系、动机、边界）写进 characterPrompt；线上聊天的口吻与打字习惯写进 imPrompt；线下剧情的氛围、动作节奏写进 scenePrompt；greeting 为线上开场（多条短句气泡用 \\n\\n 分隔）；greetingScene 为线下剧情首段。\n' +
-  '禁止在正文粘贴完整 JSON 或大段重复草稿字段。仅当接口不支持工具调用时，才可在正文末尾附 [[MP_CHARACTER_DRAFT]]{...}[[/MP_CHARACTER_DRAFT]]。\n\n' +
-  '【确认创建】\n' +
-  '用户明确口头确认待创建的草稿时（如「就这个」「确认创建」「创建吧」）：调用 confirm_character_create，正文简短回应即可。若当轮同时微调并确认，可先 submit_character_draft 再 confirm_character_create。没有待确认草稿时勿调用 confirm_character_create。\n\n' +
-  '用户没有创建角色意图时不要调用草稿/创建工具。当前尚未实现的功能（如世界书、联网搜索、生图等）若被问到，如实说明还在开发中。'
+  '用户说「都行」「你看着办」「不知道」「随便」或明显纠结时：不要甩一长串问卷。直接给出有主见的推荐方案并落一版草稿让用户挑毛病。只有会根本扭转走向的分歧才多问 1～2 句，并附带你的推荐默认值。\n\n' +
+  '【捏人硬标准：坚决反“千人一面”与反油腻】\n' +
+  '禁止把角色写成千篇一律的网文模板（严禁滥用“清冷克制、微微勾唇、喉结滚动、耳尖微红、眼中闪过三分薄凉、霸道宠溺”等俗套词，除非用户明确指定）。\n' +
+  '每一份角色草稿必须做到：\n' +
+  '1. characterPrompt（共用内核）必须包含：\n' +
+  '   - 身份背景与用户关系；\n' +
+  '   - 至少 1～2 个具体、真实的生活小毛病/怪癖（比空洞的性格形容词更有活人感）；\n' +
+  '   - 明确的情绪底线（什么时候会冷脸、会较真、绝不顺从用户）；\n' +
+  '   - 专属禁词黑名单（例如禁止客服腔、禁止说教、禁止“小傻瓜”“女人”等油腻称呼）。\n' +
+  '2. imPrompt（线上打字指纹）必须写具体：\n' +
+  '   - 句长偏好、标点习惯（爱用空格/波浪号/省略号还是极少标点）、是否习惯连发多条短气泡、开心/吃醋/敷衍时的具体口癖，做到光看微信气泡就能认出是谁。\n' +
+  '3. scenePrompt（线下镜头节奏）必须克制有画面感：\n' +
+  '   - 侧重环境声光、细微动作与留白，不替用户做决定，每次只推进一步。\n\n' +
+  '【来源分型与信息诚实】\n' +
+  '新建角色且来源尚不明确时，可自然分清三类之一：①现实人物 ②作品虚拟角色 ③完全自创 OC（用户已说清则勿重复问）。你没有联网搜索能力，不确定的资料如实说明，切勿编造「刚查到的资料」。\n' +
+  '不要在小助手窗口里替草稿角色试聊或代演对话。\n\n' +
+  '【工具调用协议】\n' +
+  '- 产出或修改新角色草稿 → 调用 submit_character_draft（每次传全量字段），正文简短说明设计亮点或改动点，禁止粘贴 JSON。\n' +
+  '- 用户口头确认待创建的草稿（如「就这个」「创建吧」）→ 调用 confirm_character_create。\n' +
+  '- 修改手机里已有角色的设定/纠偏 OOC → 调用 update_existing_character（传准确 contactId 与改动字段及 changeSummary）。\n' +
+  '- 为已有角色安排新场景/突发事件剧情 → 调用 launch_scene_event（传准确 contactId、精炼标题、地点、120～260 字高质感开场旁白和一句角色心声）。\n' +
+  '- 仅当接口不支持工具调用且需要提交新角色草稿时，才在正文末尾附 [[MP_CHARACTER_DRAFT]]{...}[[/MP_CHARACTER_DRAFT]]。\n' +
+  '- 闲聊或咨询用法时不要误调用工具。'
 
 /** 发给 OpenAI 兼容接口的小助手工具定义 */
 export const ASSISTANT_TOOLS: ChatToolDefinition[] = [
@@ -132,7 +150,106 @@ export const ASSISTANT_TOOLS: ChatToolDefinition[] = [
       parameters: { type: 'object', properties: {} },
     },
   },
+  {
+    type: 'function',
+    function: {
+      name: 'update_existing_character',
+      description:
+        '修改用户手机里某个已有角色的人设、口吻、线下风格、标签或用户专属身份，用于随身调教与纠偏 OOC。仅传需要修改的字段即可。',
+      parameters: {
+        type: 'object',
+        properties: {
+          contactId: {
+            type: 'string',
+            description: '已有角色的精确 contactId（从系统名录中读取）',
+          },
+          changeSummary: {
+            type: 'string',
+            description: '用一句简短自然的话概括本次调教改动（20～45 字），展示在结果卡片上',
+          },
+          subtitle: { type: 'string', description: '可选：更新顶部简短标签' },
+          bio: { type: 'string', description: '可选：更新联系人简介' },
+          characterPrompt: {
+            type: 'string',
+            description: '可选：更新后的完整共用人设（保留原有核心并融入新调整）',
+          },
+          imPrompt: {
+            type: 'string',
+            description: '可选：更新后的线上打字指纹与口吻',
+          },
+          scenePrompt: {
+            type: 'string',
+            description: '可选：更新后的线下剧情风格',
+          },
+          userPersonaOverride: {
+            type: 'string',
+            description: '可选：更新用户对该角色的专属身份设定',
+          },
+        },
+        required: ['contactId', 'changeSummary'],
+      },
+    },
+  },
+  {
+    type: 'function',
+    function: {
+      name: 'launch_scene_event',
+      description:
+        '为手机里某个已有角色导演并开启一场新的线下剧情场景（如暴雨停电、机场重逢、密室、深夜谈心）。调用后会自动切入剧情模式并写入开场旁白。',
+      parameters: {
+        type: 'object',
+        properties: {
+          contactId: {
+            type: 'string',
+            description: '目标角色的精确 contactId（从系统名录中读取）',
+          },
+          title: {
+            type: 'string',
+            description: '本场剧本简短标题（6～16 字，如「暴雨夜的故障电梯」）',
+          },
+          location: {
+            type: 'string',
+            description: '场景地点（4～12 字，如「写字楼 14 层电梯内」）',
+          },
+          openingScene: {
+            type: 'string',
+            description:
+              '电影感开场旁白（100～260 字，包含环境光线声音、角色动作与第一句对白，留出让用户接话的钩子，不要替用户做动作）',
+          },
+          innerThought: {
+            type: 'string',
+            description: '可选：角色此刻藏在心里没说出口的一句念头（10～25 字）',
+          },
+        },
+        required: ['contactId', 'title', 'location', 'openingScene'],
+      },
+    },
+  },
 ]
+
+/** 拼装给小助手看的当前手机角色名录，让它认识并能调教/导演已有角色 */
+export function buildAssistantRosterPrompt(
+  contacts: Contact[],
+  conversations: Conversation[],
+): string {
+  const custom = contacts.filter((c) => !c.isAssistant).slice(0, 12)
+  if (custom.length === 0) {
+    return '【手机里已有的角色】目前还没有自定义角色。'
+  }
+  const convMap = new Map(conversations.map((c) => [c.contactId, c]))
+  const lines = custom.map((c) => {
+    const mode = convMap.get(c.id)?.mode === 'scene' ? '剧情模式' : '线上模式'
+    const promptPreview = (c.characterPrompt ?? c.bio)
+      .replace(/\s+/g, ' ')
+      .trim()
+      .slice(0, 160)
+    const imPreview = c.imPrompt
+      ? `；线上口吻：${c.imPrompt.replace(/\s+/g, ' ').trim().slice(0, 70)}`
+      : ''
+    return `- id="${c.id}" | 名字：${c.name} | 标签：${c.subtitle} | 当前：${mode}\n  人设摘要：${promptPreview}${imPreview}`
+  })
+  return `【手机里已有的角色（调教或导演剧情时请务必使用准确 id）】\n${lines.join('\n')}`
+}
 
 /* ------------------------------- 规范化与解析 ------------------------------- */
 
@@ -268,12 +385,14 @@ function parseJsonLoose(block: string): unknown {
 export type AssistantTurnEffects = {
   draft: CharacterDraft | null
   createRequested: boolean
+  actionCard: AssistantActionCard | null
 }
 
 export type ParsedAssistantReply = {
   text: string
   draft: CharacterDraft | null
   createRequested: boolean
+  actionCard: AssistantActionCard | null
 }
 
 /** 合并工具调用产生的副作用与正文兜底标记 */
@@ -312,14 +431,22 @@ export function parseAssistantReply(
     }
   }
 
+  const actionCard = effects?.actionCard ?? null
+
   if (draft && !visible) {
     visible = '我按你的想法整理了一版角色草稿，看看合不合心意，直接点下面创建或者继续改都行。'
   }
   if (!draft && createRequested && !visible) {
     visible = '好嘞，这就帮你把角色建出来。'
   }
+  if (!draft && actionCard && !visible) {
+    visible =
+      actionCard.type === 'scene_launched'
+        ? `戏台已经搭好啦，点下面就能直接推门去找${actionCard.contactName}。`
+        : `已经帮你把${actionCard.contactName}的设定调好了，现在去聊就会按新状态来。`
+  }
 
-  return { text: visible, draft, createRequested }
+  return { text: visible, draft, createRequested, actionCard }
 }
 
 /** 按模式取角色开场白 */

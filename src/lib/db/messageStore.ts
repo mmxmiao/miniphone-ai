@@ -109,6 +109,28 @@ export async function deleteConversationMessages(
   await tx.done
 }
 
+/** 删除某个会话中从指定时间戳开始（含/不含）的所有消息，用于剧情回溯 */
+export async function deleteMessagesFrom(
+  conversationId: string,
+  createdAt: number,
+  inclusive = true,
+): Promise<void> {
+  const db = await getDb()
+  const range = IDBKeyRange.bound(
+    [conversationId, createdAt],
+    [conversationId, MAX_TIMESTAMP],
+    !inclusive,
+    false,
+  )
+  const tx = db.transaction('messages', 'readwrite')
+  let cursor = await tx.store.index('by-conversation').openCursor(range)
+  while (cursor) {
+    await cursor.delete()
+    cursor = await cursor.continue()
+  }
+  await tx.done
+}
+
 /**
  * 全库关键词搜索（仅文本消息）。每个会话只返回最新的一条命中，按时间倒序。
  */

@@ -11,6 +11,7 @@ type ChatHeaderProps = {
   mode: ChatMode
   generating: boolean
   onSwitchMode: (mode: ChatMode) => void
+  onOpenInfo?: () => void
 }
 
 export function ChatHeader({
@@ -18,6 +19,7 @@ export function ChatHeader({
   mode,
   generating,
   onSwitchMode,
+  onOpenInfo,
 }: ChatHeaderProps) {
   const navigate = useNavigate()
   const nextMode = oppositeChatMode(mode)
@@ -86,7 +88,11 @@ export function ChatHeader({
           <ChevronLeft className="size-[22px] stroke-[1.9]" />
         </button>
 
-        <div className="flex min-w-0 flex-1 items-center gap-3">
+        <button
+          type="button"
+          onClick={onOpenInfo}
+          className="flex min-w-0 flex-1 items-center gap-3 text-left transition-opacity active:opacity-75"
+        >
           <ContactAvatar contact={contact} size="sm" showOnline />
           <div className="min-w-0">
             <p className="truncate text-[16px] leading-tight font-semibold tracking-[-0.015em] text-foreground">
@@ -106,7 +112,7 @@ export function ChatHeader({
               {status}
             </p>
           </div>
-        </div>
+        </button>
 
         {!contact.isAssistant ? (
           <button
@@ -124,7 +130,8 @@ export function ChatHeader({
 
         <button
           type="button"
-          aria-label="更多"
+          onClick={onOpenInfo}
+          aria-label="角色资料与设置"
           className="flex size-9 shrink-0 items-center justify-center rounded-full text-muted-foreground transition-colors active:bg-secondary active:text-foreground"
         >
           <MoreHorizontal className="size-5 stroke-[1.8]" />

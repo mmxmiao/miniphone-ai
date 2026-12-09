@@ -4,13 +4,16 @@ import { Link } from 'react-router-dom'
 
 import { ContactAvatar } from '@/components/chat/ContactAvatar'
 import { ConversationRow } from '@/components/chat/ConversationRow'
+import { MomentModal } from '@/components/moment/MomentModal'
 import { ScrollArea } from '@/components/ui/scroll-area'
 import { useMessageSearch } from '@/hooks/useMessageSearch'
+import { isMomentFresh } from '@/lib/moment/generate'
 import { useChatStore } from '@/stores/chatStore'
 
 export function MessagesPage() {
   const [query, setQuery] = useState('')
   const [unreadOnly, setUnreadOnly] = useState(false)
+  const [momentContactId, setMomentContactId] = useState<string | null>(null)
 
   const conversations = useChatStore((s) => s.conversations)
   const contacts = useChatStore((s) => s.contacts)
@@ -103,15 +106,17 @@ export function MessagesPage() {
 
       <ScrollArea className="min-h-0 flex-1">
         <div className="pb-6">
-          {/* 我的角色快捷栏：首位为虚线加号新建入口，后接我的小助手与自建角色 */}
+          {/* 我的角色快捷栏：首位为虚线加号新建入口，点击自定义角色查看「此刻在做什么」 */}
           {!query.trim() && !unreadOnly ? (
             <section className="mb-5">
               <div className="flex items-center justify-between px-6">
                 <h2 className="text-[13.5px] font-medium text-muted-foreground">
                   我的角色
                 </h2>
-                <span className="text-[13px] font-medium text-badge-soft-fg">
-                  {contacts.length} 位
+                <span className="text-[12.5px] font-medium text-badge-soft-fg">
+                  {contacts.some((c) => !c.isAssistant)
+                    ? '点头像看 TA 此刻'
+                    : `${contacts.length} 位`}
                 </span>
               </div>
 
@@ -133,21 +138,49 @@ export function MessagesPage() {
                 {contacts.map((contact) => {
                   const conv = conversations.find((c) => c.contactId === contact.id)
                   const target = conv ? `/chat/${conv.id}` : `/chat/${contact.id}`
+                  const freshMoment = isMomentFresh(contact.latestMoment)
+                    ? contact.latestMoment
+                    : undefined
+
+                  if (contact.isAssistant) {
+                    return (
+                      <Link
+                        key={contact.id}
+                        to={target}
+                        className="flex w-[70px] shrink-0 flex-col items-center gap-2 transition-transform active:scale-95"
+                      >
+                        <ContactAvatar contact={contact} size="lg" ring="muted" />
+                        <span className="w-full truncate text-center text-[13px] font-medium text-foreground/90">
+                          {contact.name}
+                        </span>
+                      </Link>
+                    )
+                  }
+
                   return (
-                    <Link
+                    <button
                       key={contact.id}
-                      to={target}
-                      className="flex w-[70px] shrink-0 flex-col items-center gap-2 transition-transform active:scale-95"
+                      type="button"
+                      onClick={() => setMomentContactId(contact.id)}
+                      aria-label={`查看${contact.name}此刻在做什么`}
+                      className="flex w-[70px] shrink-0 flex-col items-center gap-1.5 text-center transition-transform active:scale-95"
                     >
-                      <ContactAvatar
-                        contact={contact}
-                        size="lg"
-                        ring={contact.isAssistant ? 'accent' : 'muted'}
-                      />
-                      <span className="w-full truncate text-center text-[13px] font-medium text-foreground/90">
+                      <span className="relative">
+                        <ContactAvatar contact={contact} size="lg" ring="accent" />
+                        <span
+                          aria-hidden
+                          className="absolute right-0.5 bottom-0.5 size-3 rounded-full border-2 border-background bg-[var(--champagne-icon)]"
+                        />
+                      </span>
+                      <span className="w-full truncate text-[13px] font-medium text-foreground/90">
                         {contact.name}
                       </span>
-                    </Link>
+                      {freshMoment ? (
+                        <span className="-mt-1 w-full truncate text-[10.5px] text-badge-soft-fg/85">
+                          {freshMoment.location}
+                        </span>
+                      ) : null}
+                    </button>
                   )
                 })}
               </div>
@@ -191,6 +224,11 @@ export function MessagesPage() {
           </section>
         </div>
       </ScrollArea>
+
+      <MomentModal
+        contactId={momentContactId}
+        onClose={() => setMomentContactId(null)}
+      />
     </div>
   )
 }

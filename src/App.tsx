@@ -2,7 +2,10 @@ import { useEffect } from 'react'
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom'
 
 import { MainLayout } from '@/components/shell/MainLayout'
+import { applyAppearanceToDocument } from '@/lib/theme/appearance'
 import { ApiSettingsPage } from '@/pages/ApiSettingsPage'
+import { AppearanceSettingsPage } from '@/pages/AppearanceSettingsPage'
+import { CharacterDetailPage } from '@/pages/CharacterDetailPage'
 import { ChatPage } from '@/pages/ChatPage'
 import { ContactsPage } from '@/pages/ContactsPage'
 import { MessagesPage } from '@/pages/MessagesPage'
@@ -13,11 +16,23 @@ import { useChatStore } from '@/stores/chatStore'
 import { useSettingsStore } from '@/stores/settingsStore'
 
 function App() {
+  const appearance = useSettingsStore((s) => s.appearance)
+
   // 启动时从 IndexedDB 读取 API 配置与会话数据
   useEffect(() => {
     void useSettingsStore.getState().load()
     void useChatStore.getState().hydrate()
   }, [])
+
+  // 跟随系统深浅色切换
+  useEffect(() => {
+    applyAppearanceToDocument(appearance)
+    if (appearance.colorScheme !== 'system' || typeof window === 'undefined') return
+    const media = window.matchMedia('(prefers-color-scheme: dark)')
+    const onChange = () => applyAppearanceToDocument(appearance)
+    media.addEventListener('change', onChange)
+    return () => media.removeEventListener('change', onChange)
+  }, [appearance])
 
   return (
     <BrowserRouter>
@@ -30,8 +45,10 @@ function App() {
         </Route>
         <Route path="/settings/api" element={<ApiSettingsPage />} />
         <Route path="/settings/profile" element={<ProfileSettingsPage />} />
+        <Route path="/settings/appearance" element={<AppearanceSettingsPage />} />
         <Route path="/contacts/new" element={<NewCharacterPage />} />
         <Route path="/chat/:conversationId" element={<ChatPage />} />
+        <Route path="/chat/:conversationId/info" element={<CharacterDetailPage />} />
         <Route path="*" element={<Navigate to="/messages" replace />} />
       </Routes>
     </BrowserRouter>

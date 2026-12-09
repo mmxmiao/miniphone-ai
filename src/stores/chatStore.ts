@@ -1,6 +1,17 @@
 import { create } from 'zustand'
 
 import {
+  buildDemoContact,
+  buildDemoConversation,
+  buildDemoInitialMessages,
+  buildDemoMoment,
+  DEMO_CHARACTER_ID,
+  DEMO_SEED_KEY,
+  nextDemoMomentIndex,
+  pickDemoReply,
+  streamDemoText,
+} from '@/data/demoCharacter'
+import {
   ASSISTANT_CONTACT,
   ASSISTANT_ID,
   buildAssistantConversation,
@@ -11,6 +22,7 @@ import { requestChatCompletion } from '@/lib/api/openai'
 import type { ApiErrorCode } from '@/lib/api/types'
 import {
   ASSISTANT_TOOLS,
+  buildAssistantRosterPrompt,
   matchCreateIntent,
   normalizeCharacterDraft,
   normalizeImGreeting,
@@ -20,14 +32,16 @@ import {
   type AssistantTurnEffects,
 } from '@/lib/assistant/character'
 import { modeSwitchText, parseModeCommand } from '@/lib/chat/mode'
-import { previewText, splitBubbles } from '@/lib/chat/text'
+import { parseUnsentDraft, previewText, splitBubbles } from '@/lib/chat/text'
 import { buildContextMessages } from '@/lib/context/build'
 import { buildContinueTurn } from '@/lib/context/prompts'
 import {
   countMessages,
+  deleteContact,
   deleteConversation,
   deleteConversationMessages,
   deleteMessage,
+  deleteMessagesFrom,
   getImageBlob,
   kvGet,
   kvSet,
@@ -38,13 +52,16 @@ import {
   putContact,
   putConversation,
   putMessage,
+  putMessages,
 } from '@/lib/db'
 import { createId } from '@/lib/id'
 import { blobToDataUrl } from '@/lib/image'
+import { generateCharacterMoment, isMomentFresh } from '@/lib/moment/generate'
 import { useSettingsStore } from '@/stores/settingsStore'
 import type {
   AvatarPalette,
   CharacterDraft,
+  CharacterMoment,
   ChatMessage,
   ChatMode,
   Contact,
@@ -72,8 +89,32 @@ export type CreateCharacterInput = {
   scenePrompt?: string
   greeting?: string
   greetingScene?: string
+  userPersonaOverride?: string
+  enableUnsentDraft?: boolean
   initialMode?: ChatMode
 }
+
+export type UpdateCharacterInput = {
+  name?: string
+  subtitle?: string
+  bio?: string
+  palette?: AvatarPalette
+  /** 传 null 表示清除自定义图片头像，恢复色系头像 */
+  avatarImageId?: string | null
+  characterPrompt?: string
+  imPrompt?: string
+  scenePrompt?: string
+  greeting?: string
+  greetingScene?: string
+  userPersonaOverride?: string
+  enableUnsentDraft?: boolean
+  /** 传 null 表示清除角色专属壁纸，跟随全局壁纸 */
+  chatWallpaperImageId?: string | null
+}
+
+export type RefreshMomentResult =
+  | { ok: true; moment: CharacterMoment; cached: boolean }
+  | { ok: false; error: string; notConfigured?: boolean }
 
 interface ChatState {
   contacts: Contact[]
@@ -84,6 +125,8 @@ interface ChatState {
   hasMoreByConversation: Record<string, boolean>
   /** 正在等待 AI 回复的会话 */
   generatingByConversation: Record<string, boolean>
+  /** 本次会话中刚刚生成出「未发出心声」的消息 ID，用于触发一次性的闪现收起动效 */
+  freshDraftIds: Record<string, boolean>
   activeConversationId: string | null
   hydrated: boolean
   /** false 表示 IndexedDB 不可用，数据只存在于本次会话内存中 */
@@ -96,6 +139,19 @@ interface ChatState {
   sendMessage: (conversationId: string, payload: SendPayload) => Promise<void>
   continueStory: (conversationId: string) => Promise<void>
   retryMessage: (conversationId: string, messageId: string) => Promise<void>
+  regenerateMessage: (conversationId: string, messageId: string) => Promise<void>
+  editMessage: (
+    conversationId: string,
+    messageId: string,
+    content: string,
+    options?: { regenerate?: boolean },
+  ) => Promise<void>
+  deleteSingleMessage: (conversationId: string, messageId: string) => Promise<void>
+  rewindToMessage: (
+    conversationId: string,
+    messageId: string,
+    includeTarget?: boolean,
+  ) => Promise<void>
   stopGeneration: (conversationId: string) => void
   switchMode: (
     conversationId: string,
@@ -104,6 +160,25 @@ interface ChatState {
   ) => Promise<void>
   /** 手动新建角色，返回创建后的联系人 */
   createCharacter: (input: CreateCharacterInput) => Promise<Contact>
+  /** 编辑已存在的自定义角色 */
+  updateCharacter: (
+    contactId: string,
+    input: UpdateCharacterInput,
+  ) => Promise<Contact | null>
+  /** 清空某个会话的聊天记录（默认保留当前模式开场白） */
+  clearConversation: (
+    conversationId: string,
+    options?: { keepOpening?: boolean },
+  ) => Promise<void>
+  /** 删除自定义角色及其会话与全部消息 */
+  deleteCharacter: (contactId: string) => Promise<boolean>
+  /** 获取或刷新某个角色的「此刻切片」（3 小时内默认读缓存，绝不后台偷跑） */
+  refreshMoment: (
+    contactId: string,
+    options?: { force?: boolean; signal?: AbortSignal },
+  ) => Promise<RefreshMomentResult>
+  /** 从「此刻切片」直接进入线上私聊或推门切入线下剧情，返回会话 ID */
+  enterChatFromMoment: (contactId: string, mode: ChatMode) => Promise<string | null>
   /** 将小助手会话中的角色草稿卡片落库为正式角色 */
   createCharacterFromDraft: (messageId: string) => Promise<Contact | null>
   /** 确保草稿角色已创建，切换到目标模式并补入对应开场白，返回会话 ID */
@@ -145,6 +220,11 @@ function toMessageErrorCode(code: ApiErrorCode): MessageErrorCode {
 function conversationPreview(message: ChatMessage): string {
   if (message.kind === 'characterDraft' && message.characterDraft) {
     return `[角色草稿] ${message.characterDraft.name}`
+  }
+  if (message.kind === 'assistantAction' && message.assistantAction) {
+    return message.assistantAction.type === 'scene_launched'
+      ? `[新剧情] ${message.assistantAction.title}`
+      : `[已调教] ${message.assistantAction.contactName}`
   }
   if (message.kind === 'text' && message.channel === 'im') {
     const bubbles = splitBubbles(message.content)
@@ -189,6 +269,18 @@ export const useChatStore = create<ChatState>((set, get) => {
 
   function getContactById(contactId: string): Contact | undefined {
     return get().contacts.find((c) => c.id === contactId)
+  }
+
+  /** 按精确 id 或角色名匹配已有自定义角色（兼容部分模型误传名字） */
+  function resolveCustomContact(idOrName: string): Contact | undefined {
+    const needle = idOrName.trim()
+    if (!needle) return undefined
+    const custom = get().contacts.filter((c) => !c.isAssistant)
+    return (
+      custom.find((c) => c.id === needle) ??
+      custom.find((c) => c.name === needle) ??
+      custom.find((c) => c.name.includes(needle) || needle.includes(c.name))
+    )
   }
 
   function appendMessages(conversationId: string, added: ChatMessage[]) {
@@ -267,6 +359,31 @@ export const useChatStore = create<ChatState>((set, get) => {
     }))
   }
 
+  /** 删除/编辑/回溯后，根据当前最新一条非系统消息重算会话预览 */
+  function syncConversationSummary(conversationId: string) {
+    const list = get().messagesByConversation[conversationId] ?? []
+    let latest: ChatMessage | undefined
+    for (let i = list.length - 1; i >= 0; i -= 1) {
+      const m = list[i]
+      if (m.kind !== 'modeSwitch' && m.status !== 'error') {
+        latest = m
+        break
+      }
+    }
+    patchConversation(conversationId, (c) => ({
+      ...c,
+      lastMessage: latest ? conversationPreview(latest) : '',
+      updatedAt: latest ? latest.createdAt : c.updatedAt,
+    }))
+  }
+
+  function markFreshDraft(messageId: string) {
+    set((state) => {
+      if (state.freshDraftIds[messageId]) return state
+      return { freshDraftIds: { ...state.freshDraftIds, [messageId]: true } }
+    })
+  }
+
   function failWithError(
     conversationId: string,
     placeholder: ChatMessage,
@@ -317,6 +434,8 @@ export const useChatStore = create<ChatState>((set, get) => {
       scenePrompt,
       greeting,
       greetingScene,
+      userPersonaOverride: (input.userPersonaOverride ?? '').trim() || undefined,
+      enableUnsentDraft: input.enableUnsentDraft ?? true,
       createdAt: now,
     }
 
@@ -437,14 +556,89 @@ export const useChatStore = create<ChatState>((set, get) => {
       status: 'streaming',
     }
 
-    const config = useSettingsStore.getState().apiConfig
+    const settings = useSettingsStore.getState()
+    const config = settings.apiConfig
+    const userProfile = settings.userProfile
+    const timeAwareness = settings.chatPreferences.timeAwareness
+    const allowUnsentDraft =
+      !isAssistant && mode === 'im' && contact.enableUnsentDraft !== false
     if (!config) {
+      // 内置示范角色在未配置 API 时，提供丝滑的免 Key 剧本流式体验
+      if (contact.isDemo || contact.id === DEMO_CHARACTER_ID) {
+        appendMessages(conversationId, [placeholder])
+        setGenerating(conversationId, true)
+        const demoController = new AbortController()
+        controllers.set(conversationId, demoController)
+        try {
+          const currentHistory = get().messagesByConversation[conversationId] ?? []
+          const scripted = pickDemoReply(mode, currentHistory)
+          await new Promise((resolve) => setTimeout(resolve, 420))
+          if (demoController.signal.aborted) {
+            removeMessage(conversationId, placeholder.id)
+            return
+          }
+          if (allowUnsentDraft && scripted.unsentDraft) {
+            markFreshDraft(placeholder.id)
+            patchMessage(conversationId, placeholder.id, {
+              unsentDraft: scripted.unsentDraft,
+            })
+            await new Promise((resolve) => setTimeout(resolve, 460))
+          }
+          const completed = await streamDemoText(
+            scripted.content,
+            (visible) =>
+              patchMessage(conversationId, placeholder.id, { content: visible }),
+            demoController.signal,
+          )
+          if (!completed) {
+            const latestText =
+              get().messagesByConversation[conversationId]?.find(
+                (m) => m.id === placeholder.id,
+              )?.content ?? ''
+            if (!latestText) {
+              removeMessage(conversationId, placeholder.id)
+              return
+            }
+            const stopped: ChatMessage = {
+              ...placeholder,
+              content: latestText,
+              unsentDraft: allowUnsentDraft ? scripted.unsentDraft : undefined,
+              status: 'done',
+            }
+            patchMessage(conversationId, placeholder.id, stopped)
+            persist(putMessage(stopped), '保存体验回复')
+            touchConversationWithReply(conversationId, stopped)
+            return
+          }
+          const done: ChatMessage = {
+            ...placeholder,
+            content: scripted.content,
+            unsentDraft: allowUnsentDraft ? scripted.unsentDraft : undefined,
+            status: 'done',
+            createdAt: Math.max(placeholder.createdAt, Date.now()),
+          }
+          patchMessage(conversationId, placeholder.id, done)
+          persist(putMessage(done), '保存体验回复')
+          if (conversation.pendingMoment) {
+            patchConversation(conversationId, (c) => ({
+              ...c,
+              pendingMoment: undefined,
+            }))
+          }
+          touchConversationWithReply(conversationId, done)
+        } finally {
+          controllers.delete(conversationId)
+          setGenerating(conversationId, false)
+        }
+        return
+      }
+
       appendMessages(conversationId, [placeholder])
       failWithError(
         conversationId,
         placeholder,
         'not_configured',
-        '还没有配置 API，请先到「设置 → 模型与 API」填写接口地址、Key 和模型。',
+        '还没有配置 API，请先到「设置 → 模型与 API」选一个服务商粘贴 Key。',
         '',
         transientTurn,
       )
@@ -459,6 +653,7 @@ export const useChatStore = create<ChatState>((set, get) => {
     const effects: AssistantTurnEffects = {
       draft: null,
       createRequested: false,
+      actionCard: null,
     }
 
     try {
@@ -475,6 +670,12 @@ export const useChatStore = create<ChatState>((set, get) => {
         contact,
         mode,
         config,
+        userProfile,
+        pendingMoment: conversation.pendingMoment,
+        timeAwareness,
+        assistantRosterPrompt: isAssistant
+          ? buildAssistantRosterPrompt(get().contacts, get().conversations)
+          : undefined,
         history: history.filter((m) => m.id !== placeholder.id),
         transientTurn,
         resolveImage: resolveImageDataUrl,
@@ -488,12 +689,21 @@ export const useChatStore = create<ChatState>((set, get) => {
       const result = await requestChatCompletion(config, messages, {
         signal: controller.signal,
         onDelta: (visibleText) => {
-          patchMessage(conversationId, placeholder.id, { content: visibleText })
+          if (allowUnsentDraft) {
+            const parsed = parseUnsentDraft(visibleText)
+            if (parsed.draft) markFreshDraft(placeholder.id)
+            patchMessage(conversationId, placeholder.id, {
+              content: parsed.content,
+              unsentDraft: parsed.draft,
+            })
+          } else {
+            patchMessage(conversationId, placeholder.id, { content: visibleText })
+          }
         },
         ...(isAssistant
           ? {
               tools: ASSISTANT_TOOLS,
-              onToolCall: (name, argsRaw) => {
+              onToolCall: async (name, argsRaw) => {
                 if (name === 'submit_character_draft') {
                   const args = parseJsonObject(argsRaw)
                   const draft = normalizeCharacterDraft(args)
@@ -507,6 +717,144 @@ export const useChatStore = create<ChatState>((set, get) => {
                   effects.createRequested = true
                   return '已收到确认创建请求，应用会立即创建该角色。请简短回应用户。'
                 }
+                if (name === 'update_existing_character') {
+                  const args = parseJsonObject(argsRaw)
+                  const target = resolveCustomContact(
+                    String(args?.contactId ?? args?.name ?? ''),
+                  )
+                  if (!target) {
+                    return '没有找到对应的已有角色，请核对名录里的准确 contactId 后再试。'
+                  }
+                  const summary =
+                    typeof args?.changeSummary === 'string' && args.changeSummary.trim()
+                      ? args.changeSummary.trim().slice(0, 80)
+                      : `已更新「${target.name}」的角色设定`
+                  const updatePayload: UpdateCharacterInput = {}
+                  if (typeof args?.subtitle === 'string') {
+                    updatePayload.subtitle = args.subtitle
+                  }
+                  if (typeof args?.bio === 'string') {
+                    updatePayload.bio = args.bio
+                  }
+                  if (typeof args?.characterPrompt === 'string') {
+                    updatePayload.characterPrompt = args.characterPrompt
+                  }
+                  if (typeof args?.imPrompt === 'string') {
+                    updatePayload.imPrompt = args.imPrompt
+                  }
+                  if (typeof args?.scenePrompt === 'string') {
+                    updatePayload.scenePrompt = args.scenePrompt
+                  }
+                  if (typeof args?.userPersonaOverride === 'string') {
+                    updatePayload.userPersonaOverride = args.userPersonaOverride
+                  }
+                  await get().updateCharacter(target.id, updatePayload)
+                  effects.actionCard = {
+                    type: 'character_updated',
+                    contactId: target.id,
+                    contactName: target.name,
+                    title: `已调教「${target.name}」`,
+                    summary,
+                    targetMode:
+                      getConversation(target.id)?.mode ?? 'im',
+                  }
+                  return `已成功更新「${target.name}」的设定并渲染结果卡片。请用自然口语简短告诉用户改了哪里，不要重复整段 Prompt。`
+                }
+                if (name === 'launch_scene_event') {
+                  const args = parseJsonObject(argsRaw)
+                  const target = resolveCustomContact(
+                    String(args?.contactId ?? args?.name ?? ''),
+                  )
+                  if (!target) {
+                    return '没有找到对应的已有角色，请核对名录里的准确 contactId 后再试。'
+                  }
+                  const title =
+                    typeof args?.title === 'string' && args.title.trim()
+                      ? args.title.trim().slice(0, 24)
+                      : `${target.name}的新剧情`
+                  const location =
+                    typeof args?.location === 'string' && args.location.trim()
+                      ? args.location.trim().slice(0, 24)
+                      : '新场景'
+                  const openingScene =
+                    typeof args?.openingScene === 'string'
+                      ? args.openingScene.trim()
+                      : ''
+                  if (!openingScene) {
+                    return '缺少 openingScene 开场旁白，请补充电影感开场描写后重新调用。'
+                  }
+                  const innerThought =
+                    typeof args?.innerThought === 'string' && args.innerThought.trim()
+                      ? args.innerThought.trim().slice(0, 60)
+                      : '不知道你会怎么接这一步。'
+
+                  const targetConv = get().conversations.find(
+                    (c) => c.contactId === target.id,
+                  )
+                  if (!targetConv) {
+                    return '目标角色会话不存在。'
+                  }
+
+                  const now = Date.now()
+                  const moment: CharacterMoment = {
+                    id: createId(),
+                    contactId: target.id,
+                    location,
+                    scene: openingScene,
+                    innerThought,
+                    generatedAt: now,
+                  }
+
+                  // 更新目标角色的此刻切片，并把会话切进剧情模式写入开场旁白
+                  const updatedContact: Contact = {
+                    ...target,
+                    latestMoment: moment,
+                  }
+                  set((state) => ({
+                    contacts: state.contacts.map((c) =>
+                      c.id === target.id ? updatedContact : c,
+                    ),
+                  }))
+                  persist(putContact(updatedContact), '同步导演场景到角色切片')
+
+                  await get().openConversation(targetConv.id)
+                  // 恢复当前激活会话为小助手，避免误清未读
+                  set({ activeConversationId: conversationId })
+                  if (getConversation(targetConv.id)?.mode !== 'scene') {
+                    await get().switchMode(targetConv.id, 'scene', 'button')
+                  }
+                  const sceneMessage: ChatMessage = {
+                    id: createId(),
+                    conversationId: targetConv.id,
+                    role: 'assistant',
+                    kind: 'text',
+                    content: openingScene,
+                    channel: 'scene',
+                    createdAt: nextTimestamp(targetConv.id),
+                    status: 'done',
+                  }
+                  appendMessages(targetConv.id, [sceneMessage])
+                  persist(putMessage(sceneMessage), '保存导演开场剧情')
+                  patchConversation(targetConv.id, (c) => ({
+                    ...c,
+                    mode: 'scene',
+                    lastMessage: conversationPreview(sceneMessage),
+                    updatedAt: sceneMessage.createdAt,
+                    pendingMoment: moment,
+                  }))
+
+                  effects.actionCard = {
+                    type: 'scene_launched',
+                    contactId: target.id,
+                    contactName: target.name,
+                    title,
+                    summary: `已为「${target.name}」切入剧情模式并布置好开场`,
+                    location,
+                    preview: openingScene.slice(0, 96),
+                    targetMode: 'scene',
+                  }
+                  return `已为「${target.name}」布置好剧本「${title}」并在界面渲染直达卡片。请简短俏皮地回应用户，引导点卡片推门入戏。`
+                }
                 return `未知工具：${name}`
               },
             }
@@ -518,9 +866,14 @@ export const useChatStore = create<ChatState>((set, get) => {
           const parsed = parseAssistantReply(result.text, effects)
           const done: ChatMessage = {
             ...placeholder,
-            kind: parsed.draft ? 'characterDraft' : 'text',
+            kind: parsed.draft
+              ? 'characterDraft'
+              : parsed.actionCard
+                ? 'assistantAction'
+                : 'text',
             content: parsed.text,
             characterDraft: parsed.draft ?? undefined,
+            assistantAction: parsed.actionCard ?? undefined,
             status: 'done',
             createdAt: Math.max(placeholder.createdAt, Date.now()),
           }
@@ -542,25 +895,47 @@ export const useChatStore = create<ChatState>((set, get) => {
           return
         }
 
+        const parsedDraft = allowUnsentDraft
+          ? parseUnsentDraft(result.text)
+          : { content: result.text, draft: undefined, pendingDraft: false }
+        if (parsedDraft.draft) markFreshDraft(placeholder.id)
+        const finalContent =
+          parsedDraft.content || (parsedDraft.draft ? '…' : result.text)
+
         const done: ChatMessage = {
           ...placeholder,
-          content: result.text,
+          content: finalContent,
+          unsentDraft: parsedDraft.draft,
           status: 'done',
           createdAt: Math.max(placeholder.createdAt, Date.now()),
         }
         patchMessage(conversationId, placeholder.id, done)
         persist(putMessage(done), '保存回复')
+        if (conversation.pendingMoment) {
+          patchConversation(conversationId, (c) => ({
+            ...c,
+            pendingMoment: undefined,
+          }))
+        }
         touchConversationWithReply(conversationId, done)
         return
       }
 
       if (result.code === 'aborted') {
-        const partial = result.partial ?? ''
-        if (!partial) {
+        const rawPartial = result.partial ?? ''
+        const parsedPartial = allowUnsentDraft
+          ? parseUnsentDraft(rawPartial)
+          : { content: rawPartial, draft: undefined, pendingDraft: false }
+        if (!parsedPartial.content && !parsedPartial.draft) {
           removeMessage(conversationId, placeholder.id)
           return
         }
-        const stopped: ChatMessage = { ...placeholder, content: partial, status: 'done' }
+        const stopped: ChatMessage = {
+          ...placeholder,
+          content: parsedPartial.content || '…',
+          unsentDraft: parsedPartial.draft,
+          status: 'done',
+        }
         patchMessage(conversationId, placeholder.id, stopped)
         persist(putMessage(stopped), '保存回复')
         touchConversationWithReply(conversationId, stopped)
@@ -597,6 +972,7 @@ export const useChatStore = create<ChatState>((set, get) => {
     messagesByConversation: {},
     hasMoreByConversation: {},
     generatingByConversation: {},
+    freshDraftIds: {},
     activeConversationId: null,
     hydrated: false,
     persistent: true,
@@ -621,11 +997,31 @@ export const useChatStore = create<ChatState>((set, get) => {
             listConversations(),
           ])
 
+          let allCustomContacts = [...customContacts]
           let conversations = existingConversations.filter(
             (c) =>
               c.id === ASSISTANT_ID ||
-              customContacts.some((contact) => contact.id === c.contactId),
+              allCustomContacts.some((contact) => contact.id === c.contactId),
           )
+
+          // 首次启动且用户尚未自建任何角色时，内置 1 位免 API 示范体验角色（可随时删除，不重复生成）
+          const demoSeeded = await kvGet<boolean>(DEMO_SEED_KEY)
+          if (!demoSeeded && allCustomContacts.length === 0) {
+            const demoNow = Date.now()
+            const demoContact = buildDemoContact(demoNow)
+            const demoConv = buildDemoConversation(demoNow)
+            const demoMsgs = buildDemoInitialMessages(demoNow)
+            await Promise.all([
+              putContact(demoContact),
+              putConversation(demoConv),
+              putMessages(demoMsgs),
+              kvSet(DEMO_SEED_KEY, true),
+            ])
+            allCustomContacts = [demoContact]
+            conversations = [demoConv, ...conversations]
+          } else if (!demoSeeded) {
+            await kvSet(DEMO_SEED_KEY, true)
+          }
 
           // 确保内置「我的小助手」会话存在，且首次启动带欢迎语
           const hasAssistantConv = conversations.some((c) => c.id === ASSISTANT_ID)
@@ -643,18 +1039,23 @@ export const useChatStore = create<ChatState>((set, get) => {
           }
 
           set({
-            contacts: [ASSISTANT_CONTACT, ...customContacts],
+            contacts: [ASSISTANT_CONTACT, ...allCustomContacts],
             conversations: sortConversations(conversations),
             hydrated: true,
           })
         } catch (error) {
           console.error('[miniphone-ai] IndexedDB 不可用，本次聊天不会被保存', error)
           const now = Date.now()
+          const demoContact = buildDemoContact(now)
           set({
-            contacts: [ASSISTANT_CONTACT],
-            conversations: [buildAssistantConversation(now)],
+            contacts: [ASSISTANT_CONTACT, demoContact],
+            conversations: [
+              buildDemoConversation(now),
+              buildAssistantConversation(now - 1000),
+            ],
             messagesByConversation: {
-              [ASSISTANT_ID]: [buildAssistantWelcomeMessage(now)],
+              [ASSISTANT_ID]: [buildAssistantWelcomeMessage(now - 1000)],
+              [DEMO_CHARACTER_ID]: buildDemoInitialMessages(now),
             },
             hasMoreByConversation: {},
             hydrated: true,
@@ -824,6 +1225,108 @@ export const useChatStore = create<ChatState>((set, get) => {
       await generateReply(conversationId, target.transientTurn)
     },
 
+    regenerateMessage: async (conversationId, messageId) => {
+      if (get().generatingByConversation[conversationId]) return
+      const list = get().messagesByConversation[conversationId] ?? []
+      const target = list.find((m) => m.id === messageId)
+      if (!target || target.role !== 'assistant' || target.status === 'streaming') return
+
+      const kept = list.filter((m) => m.createdAt < target.createdAt)
+      set((state) => ({
+        messagesByConversation: {
+          ...state.messagesByConversation,
+          [conversationId]: kept,
+        },
+      }))
+      try {
+        await deleteMessagesFrom(conversationId, target.createdAt, true)
+      } catch (error) {
+        console.error('[miniphone-ai] 重生成前清理消息失败', error)
+      }
+      syncConversationSummary(conversationId)
+      await generateReply(conversationId, target.transientTurn)
+    },
+
+    editMessage: async (conversationId, messageId, content, options) => {
+      if (get().generatingByConversation[conversationId]) return
+      const trimmed = content.trim()
+      if (!trimmed) return
+      const list = get().messagesByConversation[conversationId] ?? []
+      const target = list.find((m) => m.id === messageId)
+      if (!target || target.status === 'streaming' || target.kind === 'modeSwitch') return
+
+      const updated: ChatMessage = { ...target, content: trimmed }
+      if (options?.regenerate) {
+        const kept = list
+          .filter((m) => m.createdAt <= target.createdAt)
+          .map((m) => (m.id === messageId ? updated : m))
+        set((state) => ({
+          messagesByConversation: {
+            ...state.messagesByConversation,
+            [conversationId]: kept,
+          },
+        }))
+        try {
+          await putMessage(updated)
+          await deleteMessagesFrom(conversationId, target.createdAt, false)
+        } catch (error) {
+          console.error('[miniphone-ai] 编辑并回溯消息失败', error)
+        }
+        syncConversationSummary(conversationId)
+        await generateReply(conversationId)
+        return
+      }
+
+      patchMessage(conversationId, messageId, { content: trimmed })
+      try {
+        await putMessage(updated)
+      } catch (error) {
+        console.error('[miniphone-ai] 保存编辑后的消息失败', error)
+      }
+      syncConversationSummary(conversationId)
+    },
+
+    deleteSingleMessage: async (conversationId, messageId) => {
+      if (get().generatingByConversation[conversationId]) return
+      const target = get().messagesByConversation[conversationId]?.find(
+        (m) => m.id === messageId,
+      )
+      if (!target || target.status === 'streaming') return
+
+      removeMessage(conversationId, messageId)
+      try {
+        await deleteMessage(messageId)
+      } catch (error) {
+        console.error('[miniphone-ai] 删除单条消息失败', error)
+      }
+      syncConversationSummary(conversationId)
+    },
+
+    rewindToMessage: async (conversationId, messageId, includeTarget = false) => {
+      if (get().generatingByConversation[conversationId]) return
+      const list = get().messagesByConversation[conversationId] ?? []
+      const target = list.find((m) => m.id === messageId)
+      if (!target || target.status === 'streaming') return
+
+      const kept = list.filter((m) =>
+        includeTarget
+          ? m.createdAt < target.createdAt
+          : m.createdAt <= target.createdAt,
+      )
+      set((state) => ({
+        messagesByConversation: {
+          ...state.messagesByConversation,
+          [conversationId]: kept,
+        },
+      }))
+      try {
+        await deleteMessagesFrom(conversationId, target.createdAt, includeTarget)
+      } catch (error) {
+        console.error('[miniphone-ai] 回溯消息失败', error)
+      }
+      syncConversationSummary(conversationId)
+    },
+
     stopGeneration: (conversationId) => {
       controllers.get(conversationId)?.abort()
     },
@@ -853,6 +1356,314 @@ export const useChatStore = create<ChatState>((set, get) => {
     },
 
     createCharacter: async (input) => persistNewCharacter(input),
+
+    updateCharacter: async (contactId, input) => {
+      const existing = getContactById(contactId)
+      if (!existing || existing.isAssistant) return null
+
+      const nextName =
+        input.name !== undefined
+          ? input.name.trim() || existing.name
+          : existing.name
+      const nextCharacterPrompt =
+        input.characterPrompt !== undefined
+          ? input.characterPrompt.trim()
+          : existing.characterPrompt
+      const nextImPrompt =
+        input.imPrompt !== undefined ? input.imPrompt.trim() : existing.imPrompt
+      const nextScenePrompt =
+        input.scenePrompt !== undefined
+          ? input.scenePrompt.trim()
+          : existing.scenePrompt
+      const nextGreeting =
+        input.greeting !== undefined
+          ? normalizeImGreeting(input.greeting) || `嗨，我是${nextName}`
+          : existing.greeting
+      const nextGreetingScene =
+        input.greetingScene !== undefined
+          ? input.greetingScene.trim() || nextGreeting
+          : existing.greetingScene
+      const nextSubtitle =
+        input.subtitle !== undefined
+          ? input.subtitle.trim() || '自定义角色'
+          : existing.subtitle
+      const nextBio =
+        input.bio !== undefined
+          ? input.bio.trim() ||
+            (nextCharacterPrompt ?? '').replace(/\s+/g, ' ').slice(0, 48) ||
+            existing.bio
+          : existing.bio
+      const nextAvatarImageId =
+        input.avatarImageId === null
+          ? undefined
+          : input.avatarImageId !== undefined
+            ? input.avatarImageId
+            : existing.avatarImageId
+      const nextChatWallpaperImageId =
+        input.chatWallpaperImageId === null
+          ? undefined
+          : input.chatWallpaperImageId !== undefined
+            ? input.chatWallpaperImageId
+            : existing.chatWallpaperImageId
+      const nextUserPersonaOverride =
+        input.userPersonaOverride !== undefined
+          ? input.userPersonaOverride.trim() || undefined
+          : existing.userPersonaOverride
+
+      const updated: Contact = {
+        ...existing,
+        name: nextName,
+        subtitle: nextSubtitle,
+        bio: nextBio,
+        palette: input.palette ?? existing.palette,
+        avatarImageId: nextAvatarImageId,
+        chatWallpaperImageId: nextChatWallpaperImageId,
+        characterPrompt: nextCharacterPrompt,
+        imPrompt: nextImPrompt,
+        scenePrompt: nextScenePrompt,
+        greeting: nextGreeting,
+        greetingScene: nextGreetingScene,
+        userPersonaOverride: nextUserPersonaOverride,
+        enableUnsentDraft:
+          input.enableUnsentDraft !== undefined
+            ? input.enableUnsentDraft
+            : existing.enableUnsentDraft,
+      }
+
+      set((state) => ({
+        contacts: state.contacts.map((c) => (c.id === contactId ? updated : c)),
+      }))
+      await putContact(updated).catch((error) =>
+        console.error('[miniphone-ai] 更新角色设定失败', error),
+      )
+      return updated
+    },
+
+    clearConversation: async (conversationId, options) => {
+      controllers.get(conversationId)?.abort()
+      const conversation = getConversation(conversationId)
+      const contact = conversation
+        ? getContactById(conversation.contactId)
+        : undefined
+      if (!conversation || !contact) return
+
+      const keepOpening = options?.keepOpening !== false
+      const now = Date.now()
+      let nextMessages: ChatMessage[] = []
+      if (keepOpening) {
+        nextMessages = contact.isAssistant
+          ? [buildAssistantWelcomeMessage(now)]
+          : [
+              {
+                id: createId(),
+                conversationId,
+                role: 'assistant',
+                kind: 'text',
+                content: openingTextForContact(contact, conversation.mode),
+                channel: conversation.mode,
+                createdAt: now,
+                status: 'done',
+              },
+            ]
+      }
+
+      set((state) => ({
+        messagesByConversation: {
+          ...state.messagesByConversation,
+          [conversationId]: nextMessages,
+        },
+        hasMoreByConversation: {
+          ...state.hasMoreByConversation,
+          [conversationId]: false,
+        },
+      }))
+
+      try {
+        await deleteConversationMessages(conversationId)
+        if (nextMessages.length > 0) {
+          await putMessage(nextMessages[0])
+        }
+      } catch (error) {
+        console.error('[miniphone-ai] 清空聊天记录失败', error)
+      }
+
+      patchConversation(conversationId, (c) => ({
+        ...c,
+        lastMessage: nextMessages[0] ? conversationPreview(nextMessages[0]) : '',
+        updatedAt: now,
+        unread: 0,
+      }))
+    },
+
+    deleteCharacter: async (contactId) => {
+      const existing = getContactById(contactId)
+      if (!existing || existing.isAssistant) return false
+
+      const relatedConvs = get().conversations.filter(
+        (c) => c.contactId === contactId,
+      )
+      for (const conv of relatedConvs) {
+        controllers.get(conv.id)?.abort()
+      }
+
+      const removedConvIds = new Set(relatedConvs.map((c) => c.id))
+      set((state) => {
+        const nextMessages = { ...state.messagesByConversation }
+        const nextHasMore = { ...state.hasMoreByConversation }
+        for (const id of removedConvIds) {
+          delete nextMessages[id]
+          delete nextHasMore[id]
+        }
+        return {
+          contacts: state.contacts.filter((c) => c.id !== contactId),
+          conversations: state.conversations.filter(
+            (c) => !removedConvIds.has(c.id),
+          ),
+          messagesByConversation: nextMessages,
+          hasMoreByConversation: nextHasMore,
+          activeConversationId:
+            state.activeConversationId &&
+            removedConvIds.has(state.activeConversationId)
+              ? null
+              : state.activeConversationId,
+        }
+      })
+
+      await Promise.all([
+        deleteContact(contactId),
+        ...relatedConvs.flatMap((c) => [
+          deleteConversation(c.id),
+          deleteConversationMessages(c.id),
+        ]),
+      ]).catch((error) => console.error('[miniphone-ai] 删除角色失败', error))
+
+      return true
+    },
+
+    refreshMoment: async (contactId, options) => {
+      const contact = getContactById(contactId)
+      if (!contact || contact.isAssistant) {
+        return { ok: false, error: '找不到该角色' }
+      }
+
+      if (!options?.force && isMomentFresh(contact.latestMoment)) {
+        return { ok: true, moment: contact.latestMoment!, cached: true }
+      }
+
+      const { apiConfig, userProfile } = useSettingsStore.getState()
+      if (!apiConfig) {
+        // 免 API 示范角色：支持零延迟切换 3 套精选此刻切片体验
+        if (contact.isDemo || contact.id === DEMO_CHARACTER_ID) {
+          const nextIndex = options?.force
+            ? nextDemoMomentIndex(contact.latestMoment)
+            : 0
+          const demoMoment = buildDemoMoment(Date.now(), nextIndex)
+          const updated: Contact = { ...contact, latestMoment: demoMoment }
+          set((state) => ({
+            contacts: state.contacts.map((c) =>
+              c.id === contactId ? updated : c,
+            ),
+          }))
+          persist(putContact(updated), '保存体验此刻切片')
+          return { ok: true, moment: demoMoment, cached: !options?.force }
+        }
+        return {
+          ok: false,
+          notConfigured: true,
+          error:
+            '还没有配置 API，先去「设置 → 模型与 API」一键选服务商粘贴 Key 即可解锁。',
+        }
+      }
+
+      const conv = get().conversations.find((c) => c.contactId === contactId)
+      const recentHistory = conv
+        ? await listRecentMessages(conv.id, 12).catch(
+            () => get().messagesByConversation[conv.id]?.slice(-12) ?? [],
+          )
+        : []
+
+      const res = await generateCharacterMoment({
+        contact,
+        config: apiConfig,
+        userProfile,
+        recentHistory,
+        signal: options?.signal,
+      })
+
+      if (!res.ok) {
+        return { ok: false, error: res.error }
+      }
+
+      const latestContact = getContactById(contactId)
+      if (latestContact) {
+        const updated: Contact = { ...latestContact, latestMoment: res.moment }
+        set((state) => ({
+          contacts: state.contacts.map((c) => (c.id === contactId ? updated : c)),
+        }))
+        persist(putContact(updated), '保存角色此刻切片')
+      }
+
+      return { ok: true, moment: res.moment, cached: false }
+    },
+
+    enterChatFromMoment: async (contactId, mode) => {
+      const contact = getContactById(contactId)
+      const conv = get().conversations.find((c) => c.contactId === contactId)
+      if (!contact || !conv) return null
+      const moment = contact.latestMoment
+
+      await get().openConversation(conv.id)
+
+      if (conv.mode !== mode) {
+        await get().switchMode(conv.id, mode, 'button')
+      }
+
+      if (!moment) return conv.id
+
+      if (mode === 'scene') {
+        // 推门去找 TA：把当前切片直接落成线下剧情的场景旁白（防同一条切片重复写入）
+        const list = get().messagesByConversation[conv.id] ?? []
+        const latest = list[list.length - 1]
+        const alreadyInserted =
+          latest &&
+          latest.role === 'assistant' &&
+          latest.channel === 'scene' &&
+          latest.content.trim() === moment.scene.trim()
+
+        if (!alreadyInserted) {
+          const sceneMessage: ChatMessage = {
+            id: createId(),
+            conversationId: conv.id,
+            role: 'assistant',
+            kind: 'text',
+            content: moment.scene,
+            channel: 'scene',
+            createdAt: nextTimestamp(conv.id),
+            status: 'done',
+          }
+          appendMessages(conv.id, [sceneMessage])
+          persist(putMessage(sceneMessage), '保存推门剧情切片')
+          patchConversation(conv.id, (c) => ({
+            ...c,
+            mode: 'scene',
+            lastMessage: conversationPreview(sceneMessage),
+            updatedAt: sceneMessage.createdAt,
+            pendingMoment: moment,
+          }))
+        } else {
+          patchConversation(conv.id, (c) => ({ ...c, pendingMoment: moment }))
+        }
+      } else {
+        // 发消息聊聊：静默挂入 pendingMoment，下一轮私聊自然承接
+        patchConversation(conv.id, (c) => ({
+          ...c,
+          mode: 'im',
+          pendingMoment: moment,
+        }))
+      }
+
+      return conv.id
+    },
 
     createCharacterFromDraft: async (messageId) => {
       if (creatingDrafts.has(messageId)) return null

@@ -16,6 +16,11 @@ type MessageListProps = {
   onLoadOlder: () => Promise<number>
   onRetry: (messageId: string) => void
   onDraftAction?: (messageId: string, draft: CharacterDraft, action: DraftAction) => void
+  onOpenMessageMenu?: (message: ChatMessage, mode?: 'menu' | 'edit') => void
+  onRegenerate?: (messageId: string) => void
+  freshDraftIds?: Record<string, boolean>
+  generating?: boolean
+  transparentBackground?: boolean
   /** 底部扩展抽屉是否打开，用于预留底部留白 */
   composerExpanded?: boolean
   /** 轻点消息区域时回调（用于收起底部面板） */
@@ -33,6 +38,11 @@ export function MessageList({
   onLoadOlder,
   onRetry,
   onDraftAction,
+  onOpenMessageMenu,
+  onRegenerate,
+  freshDraftIds,
+  generating = false,
+  transparentBackground = false,
   composerExpanded = false,
   onDismissComposer,
 }: MessageListProps) {
@@ -171,7 +181,11 @@ export function MessageList({
         }
         onDismissComposer?.()
       }}
-      className="min-h-0 flex-1 overflow-x-hidden overflow-y-auto overscroll-contain bg-background [-webkit-overflow-scrolling:touch]"
+      className={
+        transparentBackground
+          ? 'relative z-[1] min-h-0 flex-1 overflow-x-hidden overflow-y-auto overscroll-contain bg-transparent [-webkit-overflow-scrolling:touch]'
+          : 'relative z-[1] min-h-0 flex-1 overflow-x-hidden overflow-y-auto overscroll-contain bg-background [-webkit-overflow-scrolling:touch]'
+      }
     >
       <div
         ref={contentRef}
@@ -197,6 +211,11 @@ export function MessageList({
         {messages.map((message, index) => {
           const previous = messages[index - 1]
           const isLast = index === messages.length - 1
+          const isLatestAssistant =
+            isLast &&
+            message.role === 'assistant' &&
+            message.kind === 'text' &&
+            message.status === 'done'
           const showDay = !previous || !isSameDay(previous.createdAt, message.createdAt)
           return (
             <div key={message.id} className="flex flex-col gap-3">
@@ -212,8 +231,13 @@ export function MessageList({
                 message={message}
                 contact={contact}
                 userProfile={userProfile}
+                isLatestAssistant={isLatestAssistant}
+                isFreshDraft={Boolean(freshDraftIds?.[message.id])}
+                generating={generating}
                 onRetry={isLast ? onRetry : undefined}
                 onDraftAction={onDraftAction}
+                onOpenMenu={onOpenMessageMenu}
+                onRegenerate={onRegenerate}
               />
             </div>
           )

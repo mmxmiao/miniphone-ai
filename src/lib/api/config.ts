@@ -8,6 +8,88 @@ const API_CONFIG_VERSION = 1
 export const DEFAULT_BASE_URL = 'https://api.openai.com/v1'
 export const DEFAULT_MODEL = 'gpt-4o-mini'
 
+export type ApiProviderPreset = {
+  id: string
+  label: string
+  tag: string
+  baseUrl: string
+  defaultModel: string
+  suggestedModels: readonly string[]
+  hint: string
+}
+
+export const API_PROVIDER_PRESETS: readonly ApiProviderPreset[] = [
+  {
+    id: 'deepseek',
+    label: 'DeepSeek',
+    tag: '中文文笔强',
+    baseUrl: 'https://api.deepseek.com/v1',
+    defaultModel: 'deepseek-chat',
+    suggestedModels: ['deepseek-chat', 'deepseek-reasoner'],
+    hint: '国内直连、高性价比，日常线上与剧情描写都很顺滑',
+  },
+  {
+    id: 'siliconflow',
+    label: '硅基流动',
+    tag: '国内直连',
+    baseUrl: 'https://api.siliconflow.cn/v1',
+    defaultModel: 'deepseek-ai/DeepSeek-V3',
+    suggestedModels: [
+      'deepseek-ai/DeepSeek-V3',
+      'Qwen/Qwen2.5-72B-Instruct',
+      'deepseek-ai/DeepSeek-R1',
+    ],
+    hint: '国内免代理直连，聚合主流开源模型，注册常送体验额度',
+  },
+  {
+    id: 'openrouter',
+    label: 'OpenRouter',
+    tag: '聚合旗舰',
+    baseUrl: 'https://openrouter.ai/api/v1',
+    defaultModel: 'anthropic/claude-sonnet-4',
+    suggestedModels: [
+      'anthropic/claude-sonnet-4',
+      'google/gemini-2.5-flash',
+      'deepseek/deepseek-chat-v3-0324',
+    ],
+    hint: '一个 Key 切换 Claude / Gemini / DeepSeek 等全系模型',
+  },
+  {
+    id: 'moonshot',
+    label: 'Kimi',
+    tag: '长记忆稳',
+    baseUrl: 'https://api.moonshot.cn/v1',
+    defaultModel: 'moonshot-v1-auto',
+    suggestedModels: ['moonshot-v1-auto', 'kimi-k2-0711-preview'],
+    hint: '月之暗面官方接口，中文对话自然、长上下文稳定',
+  },
+  {
+    id: 'zhipu',
+    label: '智谱 AI',
+    tag: '轻量快速',
+    baseUrl: 'https://open.bigmodel.cn/api/paas/v4',
+    defaultModel: 'glm-4-flash',
+    suggestedModels: ['glm-4-flash', 'glm-4-plus'],
+    hint: 'GLM-4-Flash 响应极快且门槛低，适合轻体验测试',
+  },
+  {
+    id: 'openai',
+    label: 'OpenAI',
+    tag: '官方标准',
+    baseUrl: 'https://api.openai.com/v1',
+    defaultModel: 'gpt-4o-mini',
+    suggestedModels: ['gpt-4o-mini', 'gpt-4o', 'gpt-4.1-mini'],
+    hint: '标准 OpenAI 接口；也可填入你自己的兼容中转地址',
+  },
+]
+
+export function matchProviderPreset(baseUrl: string): ApiProviderPreset | undefined {
+  const normalized = baseUrl.trim().replace(/\/+$/, '').toLowerCase()
+  return API_PROVIDER_PRESETS.find(
+    (item) => item.baseUrl.replace(/\/+$/, '').toLowerCase() === normalized,
+  )
+}
+
 export const DEFAULT_API_DRAFT: ApiConfig = {
   baseUrl: DEFAULT_BASE_URL,
   apiKey: '',

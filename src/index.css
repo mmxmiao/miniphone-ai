@@ -32,40 +32,87 @@
   --champagne-icon: #b57d70;
   --user-bubble: #3f3f46;
   --user-bubble-foreground: #ffffff;
+  --chat-font-size: 15px;
 
   --safe-bottom: env(safe-area-inset-bottom, 0px);
   --safe-top: env(safe-area-inset-top, 0px);
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0e0e10;
-    --foreground: #f4f4f6;
-    --card: #161618;
-    --card-foreground: #f4f4f6;
-    --popover: #161618;
-    --popover-foreground: #f4f4f6;
-    --primary: #f4f4f6;
-    --primary-foreground: #0e0e10;
-    --secondary: #1e1e21;
-    --secondary-foreground: #f4f4f6;
-    --muted: #1e1e21;
-    --muted-foreground: #8e8e93;
-    --accent: #272022;
-    --accent-foreground: #dfb8b4;
-    --destructive: #dc726a;
-    --border: #242428;
-    --input: #1e1e21;
-    --ring: #f4f4f6;
+:root.dark {
+  --background: #0e0e10;
+  --foreground: #f4f4f6;
+  --card: #161618;
+  --card-foreground: #f4f4f6;
+  --popover: #161618;
+  --popover-foreground: #f4f4f6;
+  --primary: #f4f4f6;
+  --primary-foreground: #0e0e10;
+  --secondary: #1e1e21;
+  --secondary-foreground: #f4f4f6;
+  --muted: #1e1e21;
+  --muted-foreground: #8e8e93;
+  --accent: #272022;
+  --accent-foreground: #dfb8b4;
+  --destructive: #dc726a;
+  --border: #242428;
+  --input: #1e1e21;
+  --ring: #f4f4f6;
 
-    --match-ring: #6f5350;
-    --badge-soft: #272022;
-    --badge-soft-fg: #dfb8b4;
-    --online: #6db884;
-    --champagne-icon: #e5c3b8;
-    --user-bubble: #323238;
-    --user-bubble-foreground: #f4f4f6;
-  }
+  --match-ring: #6f5350;
+  --badge-soft: #272022;
+  --badge-soft-fg: #dfb8b4;
+  --online: #6db884;
+  --champagne-icon: #e5c3b8;
+  --user-bubble: #323238;
+  --user-bubble-foreground: #f4f4f6;
+}
+
+/* 气泡色系预设 */
+:root[data-bubble='champagne'] {
+  --user-bubble: #8f635e;
+  --user-bubble-foreground: #ffffff;
+}
+:root.dark[data-bubble='champagne'] {
+  --user-bubble: #7d534e;
+  --user-bubble-foreground: #fdf7f6;
+}
+
+:root[data-bubble='sage'] {
+  --user-bubble: #556e5c;
+  --user-bubble-foreground: #ffffff;
+}
+:root.dark[data-bubble='sage'] {
+  --user-bubble: #455c4b;
+  --user-bubble-foreground: #f2f7f3;
+}
+
+:root[data-bubble='mist'] {
+  --user-bubble: #4f6375;
+  --user-bubble-foreground: #ffffff;
+}
+:root.dark[data-bubble='mist'] {
+  --user-bubble: #3f5263;
+  --user-bubble-foreground: #f1f6fa;
+}
+
+:root[data-bubble='lavender'] {
+  --user-bubble: #665c7d;
+  --user-bubble-foreground: #ffffff;
+}
+:root.dark[data-bubble='lavender'] {
+  --user-bubble: #534a68;
+  --user-bubble-foreground: #f5f2fa;
+}
+
+/* 聊天字号预设 */
+:root[data-font-size='sm'] {
+  --chat-font-size: 14px;
+}
+:root[data-font-size='md'] {
+  --chat-font-size: 15px;
+}
+:root[data-font-size='lg'] {
+  --chat-font-size: 16.5px;
 }
 
 @theme inline {
@@ -175,4 +222,34 @@
 
 .animate-typing-dot {
   animation: typing-dot 1.2s ease-in-out infinite;
+}
+
+@keyframes sheet-up {
+  from {
+    opacity: 0;
+    transform: translateY(16px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.animate-sheet-up {
+  animation: sheet-up 0.2s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@keyframes draft-fade {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.animate-draft-fade {
+  animation: draft-fade 0.28s ease-out;
 }

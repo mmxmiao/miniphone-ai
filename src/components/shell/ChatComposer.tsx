@@ -60,6 +60,7 @@ type ChatComposerProps = {
   composerRef?: React.Ref<ChatComposerHandle>
   disabled?: boolean
   onPanelOpenChange?: (open: boolean) => void
+  onOpenCharacter?: () => void
 }
 
 export function ChatComposer({
@@ -72,6 +73,7 @@ export function ChatComposer({
   composerRef,
   disabled,
   onPanelOpenChange,
+  onOpenCharacter,
 }: ChatComposerProps) {
   const [text, setText] = useState('')
   const [isFocused, setIsFocused] = useState(false)
@@ -461,6 +463,10 @@ export function ChatComposer({
                 <button
                   type="button"
                   disabled={disabled}
+                  onClick={() => {
+                    setPanel('closed')
+                    onOpenCharacter?.()
+                  }}
                   className="group flex flex-col items-center gap-2 disabled:opacity-40"
                 >
                   <span className="flex size-[58px] items-center justify-center rounded-[18px] bg-secondary/85 text-foreground/85 transition-all group-active:scale-95 group-active:bg-secondary">

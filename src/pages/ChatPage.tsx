@@ -1,6 +1,8 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
 
+import { ChatWallpaperLayer } from '@/components/chat/ChatWallpaperLayer'
+import { MessageActionSheet } from '@/components/chat/MessageActionSheet'
 import type { DraftAction } from '@/components/chat/MessageBubble'
 import { MessageList } from '@/components/chat/MessageList'
 import { AppViewport } from '@/components/shell/AppViewport'
@@ -9,17 +11,23 @@ import {
   type ChatComposerHandle,
 } from '@/components/shell/ChatComposer'
 import { ChatHeader } from '@/components/shell/ChatHeader'
+import { hasActiveWallpaper } from '@/lib/theme/appearance'
 import { useChatStore } from '@/stores/chatStore'
 import { useSettingsStore } from '@/stores/settingsStore'
-import type { CharacterDraft, ChatMode } from '@/types/chat'
+import type { CharacterDraft, ChatMessage, ChatMode } from '@/types/chat'
 
 export function ChatPage() {
   const { conversationId = '' } = useParams()
   const navigate = useNavigate()
   const composerRef = useRef<ChatComposerHandle>(null)
   const [composerExpanded, setComposerExpanded] = useState(false)
+  const [menuState, setMenuState] = useState<{
+    messageId: string
+    mode: 'menu' | 'edit'
+  } | null>(null)
 
   const userProfile = useSettingsStore((s) => s.userProfile)
+  const appearance = useSettingsStore((s) => s.appearance)
   const hydrated = useChatStore((s) => s.hydrated)
   const conversation = useChatStore((s) =>
     s.conversations.find((c) => c.id === conversationId),
@@ -34,6 +42,7 @@ export function ChatPage() {
   const generating = useChatStore(
     (s) => s.generatingByConversation[conversationId] ?? false,
   )
+  const freshDraftIds = useChatStore((s) => s.freshDraftIds)
 
   const openConversation = useChatStore((s) => s.openConversation)
   const closeConversation = useChatStore((s) => s.closeConversation)
@@ -41,6 +50,10 @@ export function ChatPage() {
   const sendMessage = useChatStore((s) => s.sendMessage)
   const continueStory = useChatStore((s) => s.continueStory)
   const retryMessage = useChatStore((s) => s.retryMessage)
+  const regenerateMessage = useChatStore((s) => s.regenerateMessage)
+  const editMessage = useChatStore((s) => s.editMessage)
+  const deleteSingleMessage = useChatStore((s) => s.deleteSingleMessage)
+  const rewindToMessage = useChatStore((s) => s.rewindToMessage)
   const stopGeneration = useChatStore((s) => s.stopGeneration)
   const switchMode = useChatStore((s) => s.switchMode)
   const createCharacterFromDraft = useChatStore((s) => s.createCharacterFromDraft)
@@ -99,20 +112,75 @@ export function ChatPage() {
     composerRef.current?.closePanel()
   }, [])
 
+  const handleOpenInfo = useCallback(() => {
+    navigate(`/chat/${conversationId}/info`)
+  }, [navigate, conversationId])
+
+  const handleOpenMessageMenu = useCallback(
+    (message: ChatMessage, mode: 'menu' | 'edit' = 'menu') => {
+      composerRef.current?.closePanel()
+      setMenuState({ messageId: message.id, mode })
+    },
+    [],
+  )
+
+  const handleRegenerate = useCallback(
+    (messageId: string) => void regenerateMessage(conversationId, messageId),
+    [regenerateMessage, conversationId],
+  )
+
+  const handleEditMessage = useCallback(
+    (
+      messageId: string,
+      content: string,
+      options?: { regenerate?: boolean },
+    ) => void editMessage(conversationId, messageId, content, options),
+    [editMessage, conversationId],
+  )
+
+  const handleDeleteMessage = useCallback(
+    (messageId: string) => void deleteSingleMessage(conversationId, messageId),
+    [deleteSingleMessage, conversationId],
+  )
+
+  const handleRewind = useCallback(
+    (messageId: string) => void rewindToMessage(conversationId, messageId, false),
+    [rewindToMessage, conversationId],
+  )
+
+  const selectedInfo = useMemo(() => {
+    if (!menuState || !messages) return { message: null, trailingCount: 0 }
+    const idx = messages.findIndex((m) => m.id === menuState.messageId)
+    if (idx < 0) return { message: null, trailingCount: 0 }
+    return {
+      message: messages[idx],
+      trailingCount: messages.length - 1 - idx,
+    }
+  }, [menuState, messages])
+
   if (!hydrated || !conversation || !contact) {
     return null
   }
 
   const isAssistant = Boolean(contact.isAssistant)
+  const wallpaperActive = hasActiveWallpaper(
+    appearance,
+    contact.chatWallpaperImageId,
+  )
 
   return (
     <AppViewport>
-      <div className="relative flex min-h-0 flex-1 flex-col">
+      <div className="relative flex min-h-0 flex-1 flex-col bg-background">
+        <ChatWallpaperLayer
+          appearance={appearance}
+          overrideImageId={contact.chatWallpaperImageId}
+        />
         <ChatHeader
           contact={contact}
           mode={conversation.mode}
           generating={generating}
           onSwitchMode={handleSwitchMode}
+          onOpenInfo={handleOpenInfo}
         />
         {messages ? (
           <MessageList
@@ -123,11 +191,16 @@ export function ChatPage() {
             onLoadOlder={handleLoadOlder}
             onRetry={handleRetry}
             onDraftAction={isAssistant ? handleDraftAction : undefined}
+            onOpenMessageMenu={handleOpenMessageMenu}
+            onRegenerate={handleRegenerate}
+            freshDraftIds={freshDraftIds}
+            generating={generating}
+            transparentBackground={wallpaperActive}
             composerExpanded={composerExpanded}
             onDismissComposer={handleDismissComposer}
           />
         ) : (
-          <div className="min-h-0 flex-1 bg-background" />
+          <div className="min-h-0 flex-1 bg-transparent" />
         )}
         <ChatComposer
           composerRef={composerRef}
@@ -138,6 +211,18 @@ export function ChatPage() {
           onContinue={() => void continueStory(conversationId)}
           onStop={() => stopGeneration(conversationId)}
           onPanelOpenChange={setComposerExpanded}
+          onOpenCharacter={handleOpenInfo}
+        />
+        <MessageActionSheet
+          message={selectedInfo.message}
+          initialMode={menuState?.mode ?? 'menu'}
+          trailingCount={selectedInfo.trailingCount}
+          generating={generating}
+          onClose={() => setMenuState(null)}
+          onRegenerate={handleRegenerate}
+          onEdit={handleEditMessage}
+          onDelete={handleDeleteMessage}
+          onRewind={handleRewind}
         />
       </div>
     </AppViewport>
