@@ -67,6 +67,41 @@ export function buildDemoContact(now: number): Contact {
     greetingScene:
       '细雨落在玻璃窗上，拉出一道道细碎的水痕。沈知南推开便利店的门，带进一阵微凉的晚风，随手把那杯贴着「微糖去冰」标签的热拿铁推到你手边，自己却只留了杯黑咖啡。“刚好买二送一。”他垂着眼掸了掸肩上的雨滴，耳尖微微泛着一点不易察觉的红。',
     enableUnsentDraft: true,
+    enableBehindScene: true,
+    worldBook: [
+      {
+        id: 'demo-wb-1',
+        title: '顶楼工作室与那盆绿植',
+        keywords: ['工作室', '画图', '加班', '绿植'],
+        content:
+          '沈知南的建筑工作室在旧城区红砖楼顶层，长桌上常年铺满草图纸；窗台最显眼处养着一盆用户随手塞给他的小绿植，被他照料得极好。',
+        constant: true,
+        enabled: true,
+      },
+      {
+        id: 'demo-wb-2',
+        title: '口味偏好备忘',
+        keywords: ['咖啡', '拿铁', '喝', '胃疼'],
+        content:
+          '沈知南自己只喝冰美式或黑咖啡，但清楚记得用户不能喝太冰、偏爱微糖热拿铁，嘴上总用「买多了」「顺路」做借口。',
+        enabled: true,
+      },
+    ],
+    alternateGreetings: [
+      {
+        id: 'demo-alt-1',
+        title: '大学建筑系 · 初遇借伞 IF 线',
+        mode: 'scene',
+        content:
+          '教学楼走廊外暴雨如注。大三的沈知南抱着一卷刚评完优的硫酸纸模型图站在台阶边，听见身旁你的叹气声，沉默了两秒，把手里唯一一把黑伞塞进你怀里。“我回系馆就几步路。”不等你拒绝，他已经把图纸护在怀里冲进了雨幕。',
+      },
+      {
+        id: 'demo-alt-2',
+        title: '冷战第三天 · 深夜停电 IF 线',
+        mode: 'im',
+        content: '你那栋楼是不是也停电了\n\n备用手电筒在你玄关第二个抽屉，别摸黑乱走',
+      },
+    ],
     latestMoment: buildDemoMoment(now, 0),
     createdAt: now,
   }
@@ -92,6 +127,8 @@ export function buildDemoInitialMessages(now: number): ChatMessage[] {
       role: 'assistant',
       kind: 'text',
       channel: 'im',
+      behindScene:
+        '深夜十一点半，便利店暖黄的灯光映在玻璃窗上。沈知南拎着两杯刚做好的热拿铁站在屋檐下，盯着你的头像看了好几秒，才单手敲下两行显得没那么刻意的字。',
       unsentDraft: '本来想问你今天累不累的',
       content: '刚画完图下楼买咖啡\n\n顺路经过你那边，要不要带杯热的',
       createdAt: base,
@@ -113,6 +150,8 @@ export function buildDemoInitialMessages(now: number): ChatMessage[] {
       role: 'assistant',
       kind: 'text',
       channel: 'im',
+      behindScene:
+        '被当场拆穿绕路，他握着方向盘的指节顿了一下，偏过头低咳一声掩饰嘴角压不住的弧度，在红灯间隙飞快打字找补。',
       unsentDraft: '行吧，就是特意绕过来的',
       content: '……开车五分钟的事\n\n而且楼下新开那家焦糖拿铁你上次不是说想喝',
       createdAt: base + 140_000,
@@ -157,7 +196,10 @@ export function buildDemoInitialMessages(now: number): ChatMessage[] {
       role: 'assistant',
       kind: 'text',
       channel: 'im',
-      content: '到家了\n\n刚那杯甜度刚好吧？可以直接回我试试体验剧本，或点右上角切剧情模式～',
+      behindScene:
+        '回到顶楼工作室还没来得及脱掉微湿的风衣，他先把手机放到绘图桌边，确认你没淋着雨才松了口气。',
+      content:
+        '到家了\n\n刚那杯甜度刚好吧？点右上角「眼睛」可以展开我发消息时的屏幕背面，点标题还能开平行 IF 线～',
       createdAt: now,
       status: 'done',
     },
@@ -167,20 +209,27 @@ export function buildDemoInitialMessages(now: number): ChatMessage[] {
 export type DemoScriptReply = {
   content: string
   unsentDraft?: string
+  behindScene?: string
 }
 
 const DEMO_IM_REPLIES: readonly DemoScriptReply[] = [
   {
+    behindScene:
+      '绘图桌台灯亮着暖光，他把两张刚寄到的展览门票夹进速写本第一页，指尖在票根上轻轻敲了敲才拿起手机回你。',
     unsentDraft: '听你声音好像比昨天精神点，那就好',
     content: '嗯，那就好\n\n对了，刚顺手把你上次提的展览票留了两张，周末有空的话叫我',
   },
   {
+    behindScene:
+      '他摘下银边眼镜揉了揉眉心，把手机调成取消静音模式反扣在手肘边，生怕漏掉你半夜发来的动静。',
     unsentDraft: '别老熬夜，明天又要喊头疼了',
     content: '别太晚睡\n\n真有事发消息就行，我这会儿还在改图，手机就放手边',
   },
   {
+    behindScene:
+      '窗外雨声渐渐停了，他把画了一半的草图收拢，留着桌角那盏小灯等你接入真正的大模型继续这段故事。',
     content:
-      '（免 API 体验剧本到这里就告一段落啦～你已经体验了「未发出心声」「线上/剧情双模式」和「此刻切片」；点击「设置 → 模型与 API」选一个服务商粘贴 Key，沈知南就会立刻接入真实大模型继续陪你聊。）',
+      '（免 API 体验剧本到这里就告一段落啦～你已经体验了「屏幕背面显影」「平行宇宙多存档」和「线上/剧情双模式」；去「设置 → 模型与 API」粘贴 Key 即可无限畅聊。）',
   },
 ]
 

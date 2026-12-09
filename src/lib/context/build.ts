@@ -10,6 +10,7 @@ import {
   formatMessageTimePrefix,
   TIME_STAMPED_HISTORY_COUNT,
 } from './time'
+import { buildMatchedWorldBookPrompt } from './worldBook'
 
 /** 上下文字数上限（不含图片），超出后从最早的历史开始裁剪 */
 export const MAX_CONTEXT_CHARS = 24_000
@@ -25,6 +26,8 @@ export type BuildContextInput = {
   userProfile?: UserProfile
   /** 从「此刻切片」带入的隐式状态 */
   pendingMoment?: CharacterMoment
+  /** 当前平行线存档专属的「我的身份」设定 */
+  branchPersonaOverride?: string
   /** 是否开启时间感知：为最近 20 条历史消息附带时间，并在末尾追加一条当前时间消息 */
   timeAwareness?: boolean
   /** 仅小助手使用：当前已有角色名录，供随身调教与导演工具识别角色 */
@@ -91,6 +94,7 @@ export async function buildContextMessages(
     config,
     userProfile,
     pendingMoment,
+    branchPersonaOverride,
     timeAwareness = false,
     assistantRosterPrompt,
     now = Date.now(),
@@ -136,11 +140,17 @@ export async function buildContextMessages(
     converted.push({ role: 'user', content: transientTurn.trim() })
   }
 
+  const worldBookPrompt = !contact.isAssistant
+    ? buildMatchedWorldBookPrompt(contact, history, userProfile?.name)
+    : ''
+
   const system: ChatCompletionMessage = {
     role: 'system',
     content: buildSystemPrompt(contact, mode, userProfile, pendingMoment, {
       timeAwareness: useTimeAwareness,
       assistantRosterPrompt,
+      worldBookPrompt,
+      branchPersonaOverride,
     }),
   }
 

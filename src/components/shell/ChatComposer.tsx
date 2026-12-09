@@ -460,22 +460,24 @@ export function ChatComposer({
                   </span>
                 </button>
 
-                <button
-                  type="button"
-                  disabled={disabled}
-                  onClick={() => {
-                    setPanel('closed')
-                    onOpenCharacter?.()
-                  }}
-                  className="group flex flex-col items-center gap-2 disabled:opacity-40"
-                >
-                  <span className="flex size-[58px] items-center justify-center rounded-[18px] bg-secondary/85 text-foreground/85 transition-all group-active:scale-95 group-active:bg-secondary">
-                    <UserRound className="size-[24px] stroke-[1.7]" />
-                  </span>
-                  <span className="text-[12px] font-medium text-muted-foreground">
-                    角色
-                  </span>
-                </button>
+                {onOpenCharacter ? (
+                  <button
+                    type="button"
+                    disabled={disabled}
+                    onClick={() => {
+                      setPanel('closed')
+                      onOpenCharacter()
+                    }}
+                    className="group flex flex-col items-center gap-2 disabled:opacity-40"
+                  >
+                    <span className="flex size-[58px] items-center justify-center rounded-[18px] bg-secondary/85 text-foreground/85 transition-all group-active:scale-95 group-active:bg-secondary">
+                      <UserRound className="size-[24px] stroke-[1.7]" />
+                    </span>
+                    <span className="text-[12px] font-medium text-muted-foreground">
+                      角色
+                    </span>
+                  </button>
+                ) : null}
               </div>
             )}
           </div>

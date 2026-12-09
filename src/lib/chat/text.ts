@@ -35,41 +35,81 @@ export function stripModelReply(text: string): string {
   return result.replace(ECHOED_TIMESTAMP_RE, '').trim()
 }
 
+export type ParsedImCompanionMeta = {
+  /** 解析出的屏幕另一头微剧情（完整闭合后有值） */
+  behindScene?: string
+  /** 解析出的未发出心声（完整闭合后有值） */
+  draft?: string
+  /** 去掉伴生标签后的可见消息正文 */
+  content: string
+  /** 流式阶段正在输出头部标签但尚未闭合 */
+  pendingTag: boolean
+}
+
 export type ParsedUnsentDraft = {
   /** 解析出的未发出心声（完整闭合后有值） */
   draft?: string
+  /** 解析出的屏幕另一头微剧情 */
+  behindScene?: string
   /** 去掉草稿标签后的可见正文 */
   content: string
-  /** 流式阶段正在输出 [[DRAFT:...]] 但尚未闭合 */
+  /** 流式阶段正在输出标签但尚未闭合 */
   pendingDraft: boolean
 }
 
-const DRAFT_CLOSED_RE = /^\s*\[\[DRAFT[:：]\s*([\s\S]*?)\s*\]\]\s*/i
-const DRAFT_OPEN_PREFIX_RE = /^\s*\[(?:\[(?:D(?:R(?:A(?:F(?:T(?:[:：][\s\S]*)?)?)?)?)?)?)?$/i
+const LEADING_META_TAG_RE = /^\s*\[\[(SCENE|DRAFT)[:：]\s*([\s\S]*?)\s*\]\]\s*/i
+const OPEN_META_PREFIX_RE =
+  /^\s*\[(?:\[(?:S(?:C(?:E(?:N(?:E(?:[:：][\s\S]*)?)?)?)?)?|D(?:R(?:A(?:F(?:T(?:[:：][\s\S]*)?)?)?)?)?)?)?$/i
 
 /**
- * 从线上回复里剥离可选的 [[DRAFT:写了一半又删掉的话]]。
- * 流式输出尚未闭合时同样隐藏原始标签，防止代码标记闪烁。
+ * 从线上回复开头剥离可选的 [[SCENE:屏幕另一头的微剧情]] 与 [[DRAFT:写了一半又删掉的话]]。
+ * 支持任意先后顺序，且流式尚未闭合时自动隐藏半截标签，防止括号代码闪烁。
  */
-export function parseUnsentDraft(text: string): ParsedUnsentDraft {
-  if (!text) return { content: '', pendingDraft: false }
+export function parseImCompanionMeta(text: string): ParsedImCompanionMeta {
+  if (!text) return { content: '', pendingTag: false }
 
-  const closed = DRAFT_CLOSED_RE.exec(text)
-  if (closed) {
-    const rawDraft = closed[1].replace(/\s+/g, ' ').trim()
-    const content = text.slice(closed[0].length).trimStart()
+  let rest = text
+  let behindScene: string | undefined
+  let draft: string | undefined
+
+  for (let i = 0; i < 4; i += 1) {
+    const match = LEADING_META_TAG_RE.exec(rest)
+    if (!match) break
+    const kind = match[1].toUpperCase()
+    const payload = match[2].replace(/\s+/g, ' ').trim()
+    if (kind === 'SCENE' && payload) {
+      behindScene = payload.slice(0, 180)
+    } else if (kind === 'DRAFT' && payload) {
+      draft = payload.slice(0, 80)
+    }
+    rest = rest.slice(match[0].length)
+  }
+
+  if (OPEN_META_PREFIX_RE.test(rest)) {
     return {
-      draft: rawDraft ? rawDraft.slice(0, 80) : undefined,
-      content,
-      pendingDraft: false,
+      behindScene,
+      draft,
+      content: '',
+      pendingTag: true,
     }
   }
 
-  if (DRAFT_OPEN_PREFIX_RE.test(text)) {
-    return { content: '', pendingDraft: true }
+  return {
+    behindScene,
+    draft,
+    content: rest.trimStart(),
+    pendingTag: false,
   }
+}
 
-  return { content: text, pendingDraft: false }
+export function parseUnsentDraft(text: string): ParsedUnsentDraft {
+  const parsed = parseImCompanionMeta(text)
+  return {
+    draft: parsed.draft,
+    behindScene: parsed.behindScene,
+    content: parsed.content,
+    pendingDraft: parsed.pendingTag,
+  }
 }
 
 /** 线上模式下，模型用空行分隔的每一段对应一个气泡 */

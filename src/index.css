@@ -191,6 +191,25 @@
   display: none;
 }
 
+.chat-pressable,
+.chat-pressable * {
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+
+.chat-pressable input,
+.chat-pressable textarea {
+  user-select: text;
+  -webkit-user-select: text;
+  -webkit-touch-callout: default;
+}
+
+.chat-pressable img {
+  -webkit-touch-callout: none;
+  -webkit-user-drag: none;
+}
+
 .app-viewport {
   --vv-h: 100%;
   --vv-top: 0px;

@@ -2,6 +2,7 @@ import {
   ChevronDown,
   ChevronLeft,
   ChevronRight,
+  FileUp,
   ImagePlus,
   Sparkles,
 } from 'lucide-react'
@@ -11,7 +12,6 @@ import { useNavigate } from 'react-router-dom'
 import { ContactAvatar } from '@/components/chat/ContactAvatar'
 import { AppViewport } from '@/components/shell/AppViewport'
 import { ScrollArea } from '@/components/ui/scroll-area'
-import { ASSISTANT_ID } from '@/lib/assistant/character'
 import { saveImageBlob } from '@/lib/db'
 import { cn } from '@/lib/utils'
 import { useChatStore } from '@/stores/chatStore'
@@ -31,7 +31,9 @@ const FIELD_CLASS =
 export function NewCharacterPage() {
   const navigate = useNavigate()
   const createCharacter = useChatStore((s) => s.createCharacter)
+  const importCharacterFromCard = useChatStore((s) => s.importCharacterFromCard)
   const fileInputRef = useRef<HTMLInputElement>(null)
+  const cardInputRef = useRef<HTMLInputElement>(null)
 
   const [name, setName] = useState('')
   const [subtitle, setSubtitle] = useState('')
@@ -43,6 +45,8 @@ export function NewCharacterPage() {
   const [greeting, setGreeting] = useState('')
   const [greetingScene, setGreetingScene] = useState('')
   const [nameError, setNameError] = useState<string | null>(null)
+  const [cardError, setCardError] = useState<string | null>(null)
+  const [importing, setImporting] = useState(false)
   const [submitting, setSubmitting] = useState(false)
 
   const previewContact: Contact = {
@@ -63,6 +67,22 @@ export function NewCharacterPage() {
       setAvatarImageId(record.id)
     } catch (error) {
       console.error('[miniphone-ai] 保存头像失败', error)
+    }
+  }
+
+  async function handleCardImport(e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0]
+    e.target.value = ''
+    if (!file) return
+    setCardError(null)
+    setImporting(true)
+    try {
+      const { conversationId } = await importCharacterFromCard(file)
+      navigate(`/chat/${conversationId}`, { replace: true })
+    } catch (err) {
+      setCardError(err instanceof Error ? err.message : '角色卡解析失败')
+    } finally {
+      setImporting(false)
     }
   }
 
@@ -112,25 +132,60 @@ export function NewCharacterPage() {
 
       <ScrollArea className="min-h-0 flex-1">
         <div className="space-y-6 px-6 pb-10">
-          {/* 快捷方式：交给小助手对话创建 */}
-          <button
-            type="button"
-            onClick={() => navigate(`/chat/${ASSISTANT_ID}`)}
-            className="flex w-full items-center gap-3.5 rounded-2xl bg-secondary/80 px-4 py-3.5 text-left transition-all active:scale-[0.99] active:bg-secondary"
-          >
-            <span className="flex size-10 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-[#222226] to-[#3B3B42] text-white dark:from-[#E8E8ED] dark:to-[#CFCFD6] dark:text-[#161618]">
-              <Sparkles className="size-[18px] stroke-[1.85]" />
-            </span>
-            <span className="min-w-0 flex-1">
-              <span className="block text-[15px] font-semibold text-foreground">
-                让我的小助手帮我创建
+          {/* 两大零门槛干货入口：小助手全能建卡 + 酒馆 PNG/JSON 一键导入 */}
+          <div className="space-y-2.5">
+            <button
+              type="button"
+              onClick={() => navigate('/chat/assistant/new')}
+              className="flex w-full items-center gap-3.5 rounded-2xl bg-secondary/80 px-4 py-3.5 text-left transition-all active:scale-[0.99] active:bg-secondary"
+            >
+              <span className="flex size-10 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-[#222226] to-[#3B3B42] text-white dark:from-[#E8E8ED] dark:to-[#CFCFD6] dark:text-[#161618]">
+                <Sparkles className="size-[18px] stroke-[1.85]" />
               </span>
-              <span className="mt-0.5 block text-[12.5px] text-muted-foreground">
-                聊几句想法，自动生成完整人设与开场白
+              <span className="min-w-0 flex-1">
+                <span className="block text-[15px] font-semibold text-foreground">
+                  让小助手帮我创建（支持联网搜原作）
+                </span>
+                <span className="mt-0.5 block text-[12.5px] text-muted-foreground">
+                  搜原作自动补全人设+世界书 · 开局生人 · 贴台词提取口吻
+                </span>
               </span>
-            </span>
-            <ChevronRight className="size-4 shrink-0 text-muted-foreground/65" />
-          </button>
+              <ChevronRight className="size-4 shrink-0 text-muted-foreground/65" />
+            </button>
+
+            <input
+              ref={cardInputRef}
+              type="file"
+              accept=".png,.json,image/png,application/json"
+              className="hidden"
+              onChange={handleCardImport}
+            />
+            <button
+              type="button"
+              disabled={importing}
+              onClick={() => cardInputRef.current?.click()}
+              className="flex w-full items-center gap-3.5 rounded-2xl border border-border/90 bg-secondary/45 px-4 py-3.5 text-left transition-all active:scale-[0.99] active:bg-secondary disabled:opacity-50"
+            >
+              <span className="flex size-10 shrink-0 items-center justify-center rounded-full bg-badge-soft text-badge-soft-fg">
+                <FileUp className="size-[18px] stroke-[1.9]" />
+              </span>
+              <span className="min-w-0 flex-1">
+                <span className="block text-[15px] font-semibold text-foreground">
+                  {importing ? '正在解析角色卡…' : '导入酒馆角色卡（PNG / JSON）'}
+                </span>
+                <span className="mt-0.5 block text-[12.5px] text-muted-foreground">
+                  完整解析 SillyTavern V2/V3 人设、头像、世界书与多开局
+                </span>
+              </span>
+              <ChevronRight className="size-4 shrink-0 text-muted-foreground/65" />
+            </button>
+
+            {cardError ? (
+              <p className="rounded-xl bg-destructive/[0.08] px-3.5 py-2 text-[12.5px] text-destructive">
+                {cardError}
+              </p>
+            ) : null}
+          </div>
 
           {/* 手动创建表单 */}
           <section className="space-y-4">

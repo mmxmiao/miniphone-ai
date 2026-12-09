@@ -62,3 +62,16 @@ export function formatMessageTime(timestamp: number): string {
     day: 'numeric',
   })
 }
+
+/** 小助手会话标题：如「12月9日 21:57 的对话」（跨年时带年份） */
+export function formatAssistantSessionTitle(timestamp: number): string {
+  const date = new Date(timestamp)
+  const now = new Date()
+  const yearPrefix =
+    date.getFullYear() === now.getFullYear() ? '' : `${date.getFullYear()}年`
+  const month = date.getMonth() + 1
+  const day = date.getDate()
+  const hh = String(date.getHours()).padStart(2, '0')
+  const mm = String(date.getMinutes()).padStart(2, '0')
+  return `${yearPrefix}${month}月${day}日 ${hh}:${mm} 的对话`
+}

@@ -1,7 +1,9 @@
+import { Sparkles } from 'lucide-react'
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 
 import { MessageBubble, type DraftAction } from '@/components/chat/MessageBubble'
 import { useAppViewport } from '@/components/shell/AppViewport'
+import type { AssistantQuickStarter } from '@/lib/assistant/character'
 import { formatDayLabel, isSameDay } from '@/lib/utils'
 import type { UserProfile } from '@/lib/user/profile'
 import type { CharacterDraft, ChatMessage, Contact } from '@/types/chat'
@@ -17,9 +19,12 @@ type MessageListProps = {
   onRetry: (messageId: string) => void
   onDraftAction?: (messageId: string, draft: CharacterDraft, action: DraftAction) => void
   onOpenMessageMenu?: (message: ChatMessage, mode?: 'menu' | 'edit') => void
-  onRegenerate?: (messageId: string) => void
   freshDraftIds?: Record<string, boolean>
-  generating?: boolean
+  /** 线上模式是否展开屏幕另一头的微剧情现场 */
+  revealBehind?: boolean
+  /** 小助手空白新会话快捷引导签 */
+  quickStarters?: readonly AssistantQuickStarter[]
+  onPickStarter?: (prompt: string) => void
   transparentBackground?: boolean
   /** 底部扩展抽屉是否打开，用于预留底部留白 */
   composerExpanded?: boolean
@@ -39,9 +44,10 @@ export function MessageList({
   onRetry,
   onDraftAction,
   onOpenMessageMenu,
-  onRegenerate,
   freshDraftIds,
-  generating = false,
+  revealBehind = false,
+  quickStarters,
+  onPickStarter,
   transparentBackground = false,
   composerExpanded = false,
   onDismissComposer,
@@ -191,8 +197,8 @@ export function MessageList({
         ref={contentRef}
         className={
           composerExpanded
-            ? 'flex min-h-full flex-col gap-3 px-4 pb-[296px] transition-[padding-bottom] duration-200 ease-out'
-            : 'flex min-h-full flex-col gap-3 px-4 pb-24 transition-[padding-bottom] duration-200 ease-out'
+            ? 'chat-pressable flex min-h-full flex-col gap-3 px-4 pb-[296px] transition-[padding-bottom] duration-200 ease-out'
+            : 'chat-pressable flex min-h-full flex-col gap-3 px-4 pb-24 transition-[padding-bottom] duration-200 ease-out'
         }
         style={{ paddingTop: 'calc(max(0.7rem, var(--safe-top)) + 58px)' }}
       >
@@ -211,16 +217,11 @@ export function MessageList({
         {messages.map((message, index) => {
           const previous = messages[index - 1]
           const isLast = index === messages.length - 1
-          const isLatestAssistant =
-            isLast &&
-            message.role === 'assistant' &&
-            message.kind === 'text' &&
-            message.status === 'done'
           const showDay = !previous || !isSameDay(previous.createdAt, message.createdAt)
           return (
             <div key={message.id} className="flex flex-col gap-3">
               {showDay ? (
-                <div className="mt-1 mb-1 flex justify-center">
+                <div className="mt-1 mb-1 flex justify-center select-none">
                   <span className="text-[11.5px] font-medium tracking-wide text-muted-foreground/75">
                     {formatDayLabel(message.createdAt)}
                   </span>
@@ -231,17 +232,34 @@ export function MessageList({
                 message={message}
                 contact={contact}
                 userProfile={userProfile}
-                isLatestAssistant={isLatestAssistant}
                 isFreshDraft={Boolean(freshDraftIds?.[message.id])}
-                generating={generating}
+                revealBehind={revealBehind}
                 onRetry={isLast ? onRetry : undefined}
                 onDraftAction={onDraftAction}
                 onOpenMenu={onOpenMessageMenu}
-                onRegenerate={onRegenerate}
               />
             </div>
           )
         })}
+
+        {quickStarters && quickStarters.length > 0 && onPickStarter ? (
+          <div className="flex flex-wrap gap-2 pt-1 pl-[46px]">
+            {quickStarters.map((item) => (
+              <button
+                key={item.id}
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation()
+                  onPickStarter(item.prompt)
+                }}
+                className="inline-flex items-center gap-1.5 rounded-full border border-[var(--match-ring)]/65 bg-badge-soft/65 px-3 py-1.5 text-left text-[12.5px] font-medium text-badge-soft-fg transition-all hover:bg-badge-soft active:scale-95"
+              >
+                <Sparkles className="size-3.5 shrink-0 text-[var(--champagne-icon)]" />
+                <span>{item.label}</span>
+              </button>
+            ))}
+          </div>
+        ) : null}
       </div>
     </div>
   )

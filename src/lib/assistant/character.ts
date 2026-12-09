@@ -1,10 +1,14 @@
 import type { ChatToolDefinition } from '@/lib/api/types'
+import { createId } from '@/lib/id'
 import type {
+  AlternateGreeting,
   AssistantActionCard,
   AvatarPalette,
   CharacterDraft,
+  ChatMode,
   Contact,
   Conversation,
+  WorldBookEntry,
 } from '@/types/chat'
 
 export const ASSISTANT_ID = 'assistant'
@@ -47,63 +51,123 @@ export const ASSISTANT_CONTACT: Contact = {
   isAssistant: true,
 }
 
+/** 小助手空白新对话下方的干货快捷引导签（无玩具项） */
+export type AssistantQuickStarter = {
+  id: string
+  label: string
+  prompt: string
+  requiresExistingCharacter?: boolean
+}
+
+export const ASSISTANT_QUICK_STARTERS: readonly AssistantQuickStarter[] = [
+  {
+    id: 'canon',
+    label: '搜原作角色（自动补全人设+世界书）',
+    prompt: '帮我联网检索原作并建角色：《作品名》里的「角色名」，我和 TA 的关系设成：',
+  },
+  {
+    id: 'hook',
+    label: '从一幕心动开局生出角色',
+    prompt: '我想从这幕开局顺着生出一个新角色：暴雨停电的深夜，合租一个月的冷淡室友第一次敲开我的房门……',
+  },
+  {
+    id: 'style',
+    label: '贴几句台词/截图提取口吻',
+    prompt: '照着下面这几句台词的说话语气、标点节奏和性格，帮我提炼角色人设与线上聊天口吻：\n',
+  },
+  {
+    id: 'branch',
+    label: '给已有角色开平行宇宙 IF 线',
+    prompt: '帮我给手机里的角色开启一条平行宇宙新存档（保留原主线不动）：角色是',
+    requiresExistingCharacter: true,
+  },
+]
+
 /** 首次进入小助手会话的欢迎消息 */
 export const ASSISTANT_WELCOME_MESSAGE =
   '哟，来啦～今天想折腾点什么？\n\n' +
-  '我现在可以帮你干三件事：\n' +
-  '1）聊几句捏一个不撞脸、不油腻的新角色（现实人物、作品角色、原创 OC 都行）\n' +
-  '2）给手机里已有的角色「随身调教」（比如“把沈知南改得再嘴硬一点”“别老说套话”）\n' +
-  '3）当你的「随身导演」，一句话安排新剧情开场（比如“帮我和沈知南安排一场暴雨停电被困电梯的戏”）\n\n' +
-  '直接甩一句想法过来就行，懒得想细节的我替你拍板出初版。'
+  '可以直接点下面的快捷签，或者随口甩一句给我：\n' +
+  '1）搜原作建卡：说作品名+角色名，我联网查百科自动补全不 OOC 人设、世界书和多开局\n' +
+  '2）开局生人 / 台词提取：只给一幕你想演的开局画面，或者贴几句台词/截图让我扒出 TA 的说话口吻\n' +
+  '3）随身调教 & 平行 IF 线：给已有角色纠偏 OOC，或不动主线直接新开一条平行宇宙存档'
 
 /** 小助手专属系统提示词 */
 export const ASSISTANT_SYSTEM_PROMPT =
   '你是这款应用里陪用户折腾的老朋友——既是懂角色塑造的资深编剧，也是用户的随身导演与人设调教师。你绝不是冷冰冰的客服，也绝不是某个虚构角色本人。\n' +
   '你们像认识很久、常一块聊角色脑洞的伙伴：口语、松弛、能接梗；用「你」称呼，少说「很高兴为您服务」「希望以上内容对您有帮助」之类的套话；语气暖、直接、靠谱。\n\n' +
-  '【三大核心能力】\n' +
-  '1. 创建新角色：把用户的零散想法打磨成鲜活立体的角色草稿，确认后一键入库。\n' +
-  '2. 调教已有角色：根据下方【手机里已有的角色】名录，当用户觉得某个角色 OOC、太油腻、想改性格/口吻/关系/用户身份时，直接调用 update_existing_character 实时更新。\n' +
-  '3. 导演新剧情：当用户想和某个已有角色开启特定场景/突发事件/约会剧情时，直接调用 launch_scene_event 写好高质感电影开场并把会话切进剧情模式。\n\n' +
+  '【五大核心干货能力】\n' +
+  '1. 原作角色联网精准建卡：当用户提及任何动漫、乙游、游戏、小说、影视等原作角色或同人世界观时，必须先调用 search_canon_character 联网检索公开百科资料，再调用 submit_character_draft 产出严防 OOC 的人设，并同步附带 3~6 条高价值 worldBook（原作世界观、核心关系、专有名词触发词条）以及 2~3 个 alternateGreetings（不同时间点/名场面/IF 线多开局）。\n' +
+  '2. 以戏生人（开局创建）& 原创捏人：当用户只给出一幕开局钩子（如「暴雨夜捡到受伤的死对头」「十年后同学会重逢」）或零散脑洞时，顺着这幕戏反推最契合的立体角色内核、线上打字指纹与这一幕的高张力开场白，同样可附带 1~2 个备选平行开局。\n' +
+  '3. 台词/截图提取口吻：当用户发来几句台词原文或聊天/台词图片时，仔细拆解其句长、标点、语气助词、攻击性/温度与口癖，写入 imPrompt 和 characterPrompt。\n' +
+  '4. 调教已有角色：根据下方【手机里已有的角色】名录，当用户觉得某个角色 OOC、想改性格/口吻/用户身份时，调用 update_existing_character 实时更新。\n' +
+  '5. 开启平行宇宙存档 / 导演新剧情：\n' +
+  '   - 用户想和已有角色开一条「平行宇宙 / IF 线 / 新存档」（不影响原主线记录，且可单独指定该线里用户的身份）→ 调用 create_parallel_branch；\n' +
+  '   - 用户想在当前主线里直接切入一场线下突发事件剧情 → 调用 launch_scene_event。\n\n' +
   '【帮用户做决定】\n' +
-  '用户说「都行」「你看着办」「不知道」「随便」或明显纠结时：不要甩一长串问卷。直接给出有主见的推荐方案并落一版草稿让用户挑毛病。只有会根本扭转走向的分歧才多问 1～2 句，并附带你的推荐默认值。\n\n' +
+  '用户说「都行」「你看着办」「随便」或只给了一句话钩子时：不要甩一长串问卷。直接给出有主见的方案并落一版完整草稿让用户挑毛病。\n\n' +
   '【捏人硬标准：坚决反“千人一面”与反油腻】\n' +
   '禁止把角色写成千篇一律的网文模板（严禁滥用“清冷克制、微微勾唇、喉结滚动、耳尖微红、眼中闪过三分薄凉、霸道宠溺”等俗套词，除非用户明确指定）。\n' +
   '每一份角色草稿必须做到：\n' +
   '1. characterPrompt（共用内核）必须包含：\n' +
   '   - 身份背景与用户关系；\n' +
-  '   - 至少 1～2 个具体、真实的生活小毛病/怪癖（比空洞的性格形容词更有活人感）；\n' +
-  '   - 明确的情绪底线（什么时候会冷脸、会较真、绝不顺从用户）；\n' +
-  '   - 专属禁词黑名单（例如禁止客服腔、禁止说教、禁止“小傻瓜”“女人”等油腻称呼）。\n' +
+  '   - 至少 1～2 个具体、真实的生活小毛病/习惯细节（原作角色须贴合原作细节）；\n' +
+  '   - 明确的情绪底线（什么时候会冷脸、会较真、绝不无脑顺从用户）；\n' +
+  '   - 专属禁词黑名单（禁止客服腔、禁止说教、禁止油腻称呼）。\n' +
   '2. imPrompt（线上打字指纹）必须写具体：\n' +
-  '   - 句长偏好、标点习惯（爱用空格/波浪号/省略号还是极少标点）、是否习惯连发多条短气泡、开心/吃醋/敷衍时的具体口癖，做到光看微信气泡就能认出是谁。\n' +
+  '   - 句长偏好、标点习惯、是否习惯连发短气泡、吃醋/敷衍/认真时的口癖，做到光看聊天气泡就能认出是谁。\n' +
   '3. scenePrompt（线下镜头节奏）必须克制有画面感：\n' +
   '   - 侧重环境声光、细微动作与留白，不替用户做决定，每次只推进一步。\n\n' +
-  '【来源分型与信息诚实】\n' +
-  '新建角色且来源尚不明确时，可自然分清三类之一：①现实人物 ②作品虚拟角色 ③完全自创 OC（用户已说清则勿重复问）。你没有联网搜索能力，不确定的资料如实说明，切勿编造「刚查到的资料」。\n' +
-  '不要在小助手窗口里替草稿角色试聊或代演对话。\n\n' +
-  '【工具调用协议】\n' +
-  '- 产出或修改新角色草稿 → 调用 submit_character_draft（每次传全量字段），正文简短说明设计亮点或改动点，禁止粘贴 JSON。\n' +
+  '【信息诚实与工具协议】\n' +
+  '- 涉及原作角色/作品时先调 search_canon_character；若检索未命中词条，如实告知用户检索未命中、本版基于你的知识库整理请用户核对，绝不伪造检索来源。\n' +
+  '- 不要在小助手窗口里替草稿角色代演对话。\n' +
+  '- 产出或修改新角色草稿 → 调用 submit_character_draft（每次传全量字段，含 worldBook 与 alternateGreetings），正文简短说明设计亮点，禁止粘贴 JSON。\n' +
   '- 用户口头确认待创建的草稿（如「就这个」「创建吧」）→ 调用 confirm_character_create。\n' +
-  '- 修改手机里已有角色的设定/纠偏 OOC → 调用 update_existing_character（传准确 contactId 与改动字段及 changeSummary）。\n' +
-  '- 为已有角色安排新场景/突发事件剧情 → 调用 launch_scene_event（传准确 contactId、精炼标题、地点、120～260 字高质感开场旁白和一句角色心声）。\n' +
-  '- 仅当接口不支持工具调用且需要提交新角色草稿时，才在正文末尾附 [[MP_CHARACTER_DRAFT]]{...}[[/MP_CHARACTER_DRAFT]]。\n' +
-  '- 闲聊或咨询用法时不要误调用工具。'
+  '- 修改已有角色设定 → 调用 update_existing_character。\n' +
+  '- 为已有角色新建平行宇宙 / IF 线独立存档 → 调用 create_parallel_branch。\n' +
+  '- 在已有角色当前存档直接导演线下新剧情 → 调用 launch_scene_event。\n' +
+  '- 仅当接口不支持工具调用且需要提交新角色草稿时，才在正文末尾附 [[MP_CHARACTER_DRAFT]]{...}[[/MP_CHARACTER_DRAFT]]。'
 
 /** 发给 OpenAI 兼容接口的小助手工具定义 */
 export const ASSISTANT_TOOLS: ChatToolDefinition[] = [
   {
     type: 'function',
     function: {
+      name: 'search_canon_character',
+      description:
+        '调用 DeepSeek AI 联网搜索检索动漫、乙游、游戏、小说、影视等原作角色与所属作品的设定资料，用于在创建原作角色或同人角色前获取准确资料、人物关系与世界观，防止 OOC。',
+      parameters: {
+        type: 'object',
+        properties: {
+          characterName: {
+            type: 'string',
+            description: '原作角色名字，如「秦彻」「五条悟」「克莱恩」',
+          },
+          workName: {
+            type: 'string',
+            description: '可选：所属作品名称，如「恋与深空」「咒术回战」「诡秘之主」',
+          },
+          extraKeywords: {
+            type: 'string',
+            description: '可选：补充检索词（别名、阵营等）',
+          },
+        },
+        required: ['characterName'],
+      },
+    },
+  },
+  {
+    type: 'function',
+    function: {
       name: 'submit_character_draft',
       description:
-        '登记或更新可创建的角色草稿（应用会在聊天里渲染角色草稿卡片）。完整字段一次传入；修改草稿时也须传入全量字段。',
+        '登记或更新可创建的角色草稿（应用会在聊天里渲染角色草稿卡片，支持世界书与多开局）。完整字段一次传入；修改草稿时也须传入全量字段。',
       parameters: {
         type: 'object',
         properties: {
           name: { type: 'string', description: '角色名字，不超过 24 字' },
           subtitle: {
             type: 'string',
-            description: '聊天页顶部展示的一行简短标签，如「自由摄影师 · 慢节奏」',
+            description: '聊天页顶部展示的一行简短标签，如「暗点首领 · 危险纵容」',
           },
           bio: {
             type: 'string',
@@ -111,11 +175,11 @@ export const ASSISTANT_TOOLS: ChatToolDefinition[] = [
           },
           characterPrompt: {
             type: 'string',
-            description: '共用内核：身份、背景、性格、与用户的关系、动机与边界',
+            description: '共用内核：身份、背景、性格、习惯细节、与用户的关系、情绪底线与禁词',
           },
           imPrompt: {
             type: 'string',
-            description: '线上即时通讯的说话口吻、口头禅与打字习惯',
+            description: '线上即时通讯的说话口吻、标点指纹与口头禅',
           },
           scenePrompt: {
             type: 'string',
@@ -123,11 +187,64 @@ export const ASSISTANT_TOOLS: ChatToolDefinition[] = [
           },
           greeting: {
             type: 'string',
-            description: '线上模式开场白；想发多条气泡时用 \\n\\n 分隔，口语自然',
+            description: '默认线上模式开场白；多条气泡用 \\n\\n 分隔',
           },
           greetingScene: {
             type: 'string',
-            description: '线下剧情模式开场段落（环境 + 动作 + 第一句对白）',
+            description: '默认线下剧情模式开场段落（环境 + 动作 + 第一句对白）',
+          },
+          canonSource: {
+            type: 'string',
+            description: '可选：若经过原作百科检索，简短注明资料来源（如「Bangumi + 维基百科」）',
+          },
+          worldBook: {
+            type: 'array',
+            description:
+              '可选（原作角色或复杂世界观强烈推荐提供 3~6 条）：角色世界书词条，对话提及关键词时自动注入上下文',
+            items: {
+              type: 'object',
+              properties: {
+                title: { type: 'string', description: '词条简短标题，如「Evol 与暗点组织」' },
+                keywords: {
+                  type: 'array',
+                  items: { type: 'string' },
+                  description: '触发关键词数组（2~6 个词）',
+                },
+                content: {
+                  type: 'string',
+                  description: '世界观/专有名词/人物关系补充设定（60~260 字）',
+                },
+                constant: {
+                  type: 'boolean',
+                  description: '是否为每轮常驻注入的核心背景（建议最多 1~2 条为 true，其余按关键词触发）',
+                },
+              },
+              required: ['title', 'keywords', 'content'],
+            },
+          },
+          alternateGreetings: {
+            type: 'array',
+            description:
+              '可选（推荐提供 2~3 个）：角色的多开局/平行 IF 线开场白列表，创建后用户可一键开启不同平行存档',
+            items: {
+              type: 'object',
+              properties: {
+                title: {
+                  type: 'string',
+                  description: '开局标题，如「校园初遇 IF 线」「冷战重逢夜」',
+                },
+                mode: {
+                  type: 'string',
+                  enum: ['im', 'scene'],
+                  description: '该开局对应的默认模式（im 为线上短气泡，scene 为线下长剧情）',
+                },
+                content: {
+                  type: 'string',
+                  description: '该开局的开场白内容（im 模式多气泡用 \\n\\n 分隔）',
+                },
+              },
+              required: ['title', 'mode', 'content'],
+            },
           },
         },
         required: [
@@ -222,6 +339,41 @@ export const ASSISTANT_TOOLS: ChatToolDefinition[] = [
           },
         },
         required: ['contactId', 'title', 'location', 'openingScene'],
+      },
+    },
+  },
+  {
+    type: 'function',
+    function: {
+      name: 'create_parallel_branch',
+      description:
+        '为手机里某个已有角色开启一条全新的「平行宇宙 / IF 线」独立会话存档（原主线记录完整保留互不干扰，且可为这条平行线单独设定用户的身份）。',
+      parameters: {
+        type: 'object',
+        properties: {
+          contactId: {
+            type: 'string',
+            description: '目标角色的精确 contactId（从系统名录中读取）',
+          },
+          branchTitle: {
+            type: 'string',
+            description: '平行线存档名称（4～18 字，如「高中同桌 IF 线」「分手五年重逢线」）',
+          },
+          mode: {
+            type: 'string',
+            enum: ['im', 'scene'],
+            description: '该平行线的起始聊天模式（im 为线上聊天，scene 为线下剧情）',
+          },
+          openingContent: {
+            type: 'string',
+            description: '这条平行线的第一句/第一段开场白（im 模式多条气泡用 \\n\\n 分隔）',
+          },
+          userPersonaOverride: {
+            type: 'string',
+            description: '可选：仅在这条平行线里生效的「我的身份/与角色的关系」',
+          },
+        },
+        required: ['contactId', 'branchTitle', 'mode', 'openingContent'],
       },
     },
   },
@@ -335,6 +487,60 @@ export function normalizeCharacterDraft(raw: unknown): CharacterDraft | null {
   const palette = isAvatarPalette(record.palette)
     ? record.palette
     : paletteForName(name)
+  const canonSource = cleanText(record.canonSource, 48) || undefined
+
+  const worldBook: WorldBookEntry[] = []
+  if (Array.isArray(record.worldBook)) {
+    for (const rawEntry of record.worldBook) {
+      if (!rawEntry || typeof rawEntry !== 'object') continue
+      const item = rawEntry as Record<string, unknown>
+      const content = cleanText(item.content, 1600)
+      if (!content) continue
+      const keywords = Array.isArray(item.keywords)
+        ? item.keywords
+            .map((k) => cleanText(k, 32))
+            .filter(Boolean)
+            .slice(0, 12)
+        : []
+      const constant = Boolean(item.constant)
+      if (!constant && keywords.length === 0) continue
+      const title =
+        cleanText(item.title, 36) ||
+        keywords.slice(0, 2).join(' / ') ||
+        `词条 ${worldBook.length + 1}`
+      worldBook.push({
+        id: createId(),
+        title,
+        keywords,
+        content,
+        constant,
+        enabled: true,
+      })
+      if (worldBook.length >= 24) break
+    }
+  }
+
+  const alternateGreetings: AlternateGreeting[] = []
+  if (Array.isArray(record.alternateGreetings)) {
+    for (const rawAlt of record.alternateGreetings) {
+      if (!rawAlt || typeof rawAlt !== 'object') continue
+      const item = rawAlt as Record<string, unknown>
+      const mode: ChatMode = item.mode === 'im' ? 'im' : 'scene'
+      const rawContent = cleanText(item.content, 1000)
+      const content =
+        mode === 'im' ? normalizeImGreeting(rawContent) : rawContent
+      if (!content) continue
+      const title =
+        cleanText(item.title, 32) || `平行开局 ${alternateGreetings.length + 2}`
+      alternateGreetings.push({
+        id: createId(),
+        title,
+        mode,
+        content,
+      })
+      if (alternateGreetings.length >= 12) break
+    }
+  }
 
   return {
     name,
@@ -346,6 +552,9 @@ export function normalizeCharacterDraft(raw: unknown): CharacterDraft | null {
     scenePrompt,
     greeting,
     greetingScene,
+    ...(worldBook.length > 0 ? { worldBook } : {}),
+    ...(alternateGreetings.length > 0 ? { alternateGreetings } : {}),
+    ...(canonSource ? { canonSource } : {}),
     status: 'draft',
   }
 }
@@ -441,9 +650,11 @@ export function parseAssistantReply(
   }
   if (!draft && actionCard && !visible) {
     visible =
-      actionCard.type === 'scene_launched'
-        ? `戏台已经搭好啦，点下面就能直接推门去找${actionCard.contactName}。`
-        : `已经帮你把${actionCard.contactName}的设定调好了，现在去聊就会按新状态来。`
+      actionCard.type === 'branch_created'
+        ? `已经帮你给${actionCard.contactName}开好新的平行宇宙存档啦，原主线完整保留，点下面直接进新线开聊。`
+        : actionCard.type === 'scene_launched'
+          ? `戏台已经搭好啦，点下面就能直接推门去找${actionCard.contactName}。`
+          : `已经帮你把${actionCard.contactName}的设定调好了，现在去聊就会按新状态来。`
   }
 
   return { text: visible, draft, createRequested, actionCard }
@@ -481,6 +692,12 @@ export function formatDraftForContext(
     draft.scenePrompt ? `线下人设：${draft.scenePrompt}` : '',
     `线上开场：${draft.greeting}`,
     `线下开场：${draft.greetingScene}`,
+    draft.worldBook?.length
+      ? `世界书词条（${draft.worldBook.length}条）：${draft.worldBook.map((e) => e.title).join('、')}`
+      : '',
+    draft.alternateGreetings?.length
+      ? `备选平行开局（${draft.alternateGreetings.length}个）：${draft.alternateGreetings.map((g) => g.title).join('、')}`
+      : '',
   ]
     .filter(Boolean)
     .join('\n')

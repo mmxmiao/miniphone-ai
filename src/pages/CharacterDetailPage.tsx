@@ -1,8 +1,13 @@
 import {
+  BookMarked,
   ChevronDown,
   ChevronLeft,
+  Download,
   Eraser,
+  Eye,
+  GitBranch,
   ImagePlus,
+  Plus,
   Sparkles,
   Trash2,
 } from 'lucide-react'
@@ -12,11 +17,22 @@ import { useNavigate, useParams } from 'react-router-dom'
 import { ContactAvatar } from '@/components/chat/ContactAvatar'
 import { AppViewport } from '@/components/shell/AppViewport'
 import { ScrollArea } from '@/components/ui/scroll-area'
-import { saveImageBlob } from '@/lib/db'
+import { getImageBlob, saveImageBlob } from '@/lib/db'
+import { createId } from '@/lib/id'
+import {
+  exportCharacterCardJson,
+  exportCharacterCardPng,
+} from '@/lib/tavern/card'
 import { cn } from '@/lib/utils'
 import { useChatStore } from '@/stores/chatStore'
 import { useSettingsStore } from '@/stores/settingsStore'
-import type { AvatarPalette, Contact } from '@/types/chat'
+import type {
+  AlternateGreeting,
+  AvatarPalette,
+  Contact,
+  Conversation,
+  WorldBookEntry,
+} from '@/types/chat'
 
 const PALETTE_OPTIONS: ReadonlyArray<{
   value: AvatarPalette
@@ -34,16 +50,18 @@ const FIELD_CLASS =
   'w-full rounded-xl bg-secondary px-3.5 text-[15.5px] text-foreground outline-none transition-shadow placeholder:text-muted-foreground/75 focus:ring-1 focus:ring-primary/25'
 
 function CharacterDetailForm({
-  conversationId,
+  conversation,
   contact,
 }: {
-  conversationId: string
+  conversation: Conversation
   contact: Contact
 }) {
+  const conversationId = conversation.id
   const navigate = useNavigate()
   const fileInputRef = useRef<HTMLInputElement>(null)
   const wallpaperInputRef = useRef<HTMLInputElement>(null)
   const updateCharacter = useChatStore((s) => s.updateCharacter)
+  const updateCharacterBranch = useChatStore((s) => s.updateCharacterBranch)
   const clearConversation = useChatStore((s) => s.clearConversation)
   const deleteCharacter = useChatStore((s) => s.deleteCharacter)
   const globalPersona = useSettingsStore((s) => s.userProfile.persona)
@@ -67,15 +85,29 @@ function CharacterDetailForm({
   const [userPersonaOverride, setUserPersonaOverride] = useState(
     contact.userPersonaOverride ?? '',
   )
+  const [branchTitle, setBranchTitle] = useState(conversation.title ?? '主线')
+  const [branchPersonaOverride, setBranchPersonaOverride] = useState(
+    conversation.userPersonaOverride ?? '',
+  )
   const [enableUnsentDraft, setEnableUnsentDraft] = useState(
     contact.enableUnsentDraft !== false,
   )
+  const [enableBehindScene, setEnableBehindScene] = useState(
+    contact.enableBehindScene !== false,
+  )
+  const [worldBook, setWorldBook] = useState<WorldBookEntry[]>(
+    contact.worldBook ?? [],
+  )
+  const [alternateGreetings, setAlternateGreetings] = useState<
+    AlternateGreeting[]
+  >(contact.alternateGreetings ?? [])
   const [chatWallpaperImageId, setChatWallpaperImageId] = useState<
     string | undefined
   >(contact.chatWallpaperImageId)
 
   const [nameError, setNameError] = useState<string | null>(null)
   const [saving, setSaving] = useState(false)
+  const [exportingCard, setExportingCard] = useState(false)
   const [notice, setNotice] = useState<string | null>(null)
   const [confirmAction, setConfirmAction] = useState<'clear' | 'delete' | null>(null)
 
@@ -123,25 +155,106 @@ function CharacterDetailForm({
     setSaving(true)
     setNotice(null)
     try {
-      await updateCharacter(contact.id, {
-        name: trimmed,
-        subtitle,
-        bio,
-        palette,
-        avatarImageId: avatarImageId ?? null,
-        characterPrompt,
-        imPrompt,
-        scenePrompt,
-        greeting,
-        greetingScene,
-        userPersonaOverride,
-        enableUnsentDraft,
-        chatWallpaperImageId: chatWallpaperImageId ?? null,
-      })
+      const cleanedWorldBook = worldBook
+        .map((entry) => ({
+          ...entry,
+          title: entry.title.trim() || '设定词条',
+          keywords: entry.keywords.map((k) => k.trim()).filter(Boolean),
+          content: entry.content.trim(),
+        }))
+        .filter(
+          (entry) =>
+            entry.content.length > 0 &&
+            (Boolean(entry.constant) || entry.keywords.length > 0),
+        )
+      const cleanedAltGreetings = alternateGreetings
+        .map((alt, idx) => ({
+          ...alt,
+          title: alt.title.trim() || `备选开局 ${idx + 2}`,
+          content: alt.content.trim(),
+        }))
+        .filter((alt) => alt.content.length > 0)
+
+      await Promise.all([
+        updateCharacter(contact.id, {
+          name: trimmed,
+          subtitle,
+          bio,
+          palette,
+          avatarImageId: avatarImageId ?? null,
+          characterPrompt,
+          imPrompt,
+          scenePrompt,
+          greeting,
+          greetingScene,
+          userPersonaOverride,
+          enableUnsentDraft,
+          enableBehindScene,
+          worldBook: cleanedWorldBook,
+          alternateGreetings: cleanedAltGreetings,
+          chatWallpaperImageId: chatWallpaperImageId ?? null,
+        }),
+        updateCharacterBranch(conversationId, {
+          title: branchTitle,
+          userPersonaOverride: branchPersonaOverride,
+        }),
+      ])
+      setWorldBook(cleanedWorldBook)
+      setAlternateGreetings(cleanedAltGreetings)
       setNotice('已保存设定')
     } finally {
       setSaving(false)
     }
+  }
+
+  async function handleExportPngCard() {
+    if (exportingCard) return
+    setExportingCard(true)
+    try {
+      const avatarBlob = avatarImageId
+        ? await getImageBlob(avatarImageId)
+        : undefined
+      await exportCharacterCardPng(
+        {
+          ...contact,
+          name: name.trim() || contact.name,
+          subtitle,
+          bio,
+          palette,
+          characterPrompt,
+          imPrompt,
+          scenePrompt,
+          greeting,
+          greetingScene,
+          worldBook,
+          alternateGreetings,
+        },
+        avatarBlob ?? undefined,
+      )
+      setNotice('已导出 PNG 角色名片（内嵌酒馆 V2 设定，可直接分享或导入）')
+    } catch (err) {
+      setNotice(err instanceof Error ? err.message : '导出失败')
+    } finally {
+      setExportingCard(false)
+    }
+  }
+
+  function handleExportJsonCard() {
+    exportCharacterCardJson({
+      ...contact,
+      name: name.trim() || contact.name,
+      subtitle,
+      bio,
+      palette,
+      characterPrompt,
+      imPrompt,
+      scenePrompt,
+      greeting,
+      greetingScene,
+      worldBook,
+      alternateGreetings,
+    })
+    setNotice('已导出 JSON 角色卡')
   }
 
   async function handleClearHistory() {
@@ -402,6 +515,251 @@ function CharacterDetailForm({
                 </div>
               </details>
 
+              {/* 当前平行线存档专属设置 */}
+              <section className="space-y-3 rounded-2xl border border-[var(--match-ring)]/55 bg-badge-soft/40 p-4">
+                <div className="flex items-center gap-1.5 text-[13.5px] font-semibold text-badge-soft-fg">
+                  <GitBranch className="size-4 text-[var(--champagne-icon)]" />
+                  当前平行线存档
+                </div>
+                <div>
+                  <label className="mb-1 block text-[12px] font-medium text-muted-foreground">
+                    存档名称
+                  </label>
+                  <input
+                    type="text"
+                    maxLength={24}
+                    value={branchTitle}
+                    onChange={(e) => {
+                      setBranchTitle(e.target.value)
+                      setNotice(null)
+                    }}
+                    placeholder="主线 / 高中校园 IF 线"
+                    className={cn(FIELD_CLASS, 'h-10 bg-background')}
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block text-[12px] font-medium text-muted-foreground">
+                    仅在本条平行线生效的「我的身份」（可选）
+                  </label>
+                  <input
+                    type="text"
+                    maxLength={300}
+                    value={branchPersonaOverride}
+                    onChange={(e) => {
+                      setBranchPersonaOverride(e.target.value)
+                      setNotice(null)
+                    }}
+                    placeholder="留空则使用下方角色默认身份或全局人设"
+                    className={cn(FIELD_CLASS, 'h-10 bg-background')}
+                  />
+                </div>
+              </section>
+
+              {/* 世界书管理（World Book） */}
+              <details className="group rounded-2xl bg-secondary/45 px-4 py-3.5">
+                <summary className="flex cursor-pointer list-none items-center justify-between text-[13.5px] font-medium text-foreground/85 select-none">
+                  <span className="flex items-center gap-1.5">
+                    <BookMarked className="size-4 text-[var(--champagne-icon)]" />
+                    世界书设定（{worldBook.length} 条）
+                  </span>
+                  <ChevronDown className="size-4 text-muted-foreground transition-transform duration-150 group-open:rotate-180" />
+                </summary>
+                <div className="mt-3.5 space-y-3">
+                  <p className="text-[12px] leading-relaxed text-muted-foreground">
+                    对话提及触发词时自动注入对应背景与人物关系（勾选「常驻」则每轮必带），省 Token 且防止长聊遗忘核心世界观。
+                  </p>
+                  {worldBook.map((entry, idx) => (
+                    <div
+                      key={entry.id}
+                      className="space-y-2 rounded-2xl bg-background p-3 shadow-2xs"
+                    >
+                      <div className="flex items-center gap-2">
+                        <input
+                          type="text"
+                          value={entry.title}
+                          onChange={(e) => {
+                            const next = [...worldBook]
+                            next[idx] = { ...entry, title: e.target.value }
+                            setWorldBook(next)
+                            setNotice(null)
+                          }}
+                          placeholder="词条标题（如：暗点组织）"
+                          className="h-8 min-w-0 flex-1 rounded-lg bg-secondary px-2.5 text-[13.5px] font-medium text-foreground outline-none"
+                        />
+                        <label className="flex shrink-0 items-center gap-1 text-[12px] text-muted-foreground select-none">
+                          <input
+                            type="checkbox"
+                            checked={Boolean(entry.constant)}
+                            onChange={(e) => {
+                              const next = [...worldBook]
+                              next[idx] = { ...entry, constant: e.target.checked }
+                              setWorldBook(next)
+                              setNotice(null)
+                            }}
+                          />
+                          常驻
+                        </label>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setWorldBook(worldBook.filter((w) => w.id !== entry.id))
+                            setNotice(null)
+                          }}
+                          aria-label="删除词条"
+                          className="flex size-7 items-center justify-center rounded-full text-muted-foreground hover:text-destructive"
+                        >
+                          <Trash2 className="size-3.5" />
+                        </button>
+                      </div>
+                      <input
+                        type="text"
+                        value={entry.keywords.join(', ')}
+                        onChange={(e) => {
+                          const kws = e.target.value
+                            .split(/[,，、]+/)
+                            .map((s) => s.trim())
+                          const next = [...worldBook]
+                          next[idx] = { ...entry, keywords: kws }
+                          setWorldBook(next)
+                          setNotice(null)
+                        }}
+                        placeholder="触发关键词（逗号分隔，如：猎人, 芯核）"
+                        className="h-8 w-full rounded-lg bg-secondary/70 px-2.5 text-[12.5px] text-foreground outline-none"
+                      />
+                      <textarea
+                        rows={2}
+                        value={entry.content}
+                        onChange={(e) => {
+                          const next = [...worldBook]
+                          next[idx] = { ...entry, content: e.target.value }
+                          setWorldBook(next)
+                          setNotice(null)
+                        }}
+                        placeholder="设定详情内容"
+                        className="w-full resize-none rounded-lg bg-secondary/70 px-2.5 py-2 text-[13px] leading-relaxed text-foreground outline-none"
+                      />
+                    </div>
+                  ))}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setWorldBook([
+                        ...worldBook,
+                        {
+                          id: createId(),
+                          title: '',
+                          keywords: [],
+                          content: '',
+                          constant: false,
+                          enabled: true,
+                        },
+                      ])
+                      setNotice(null)
+                    }}
+                    className="flex h-9 w-full items-center justify-center gap-1 rounded-xl bg-background text-[13px] font-medium text-foreground shadow-2xs active:scale-[0.99]"
+                  >
+                    <Plus className="size-3.5" />
+                    添加世界书词条
+                  </button>
+                </div>
+              </details>
+
+              {/* 备选多开局管理（Alternate Greetings） */}
+              <details className="group rounded-2xl bg-secondary/45 px-4 py-3.5">
+                <summary className="flex cursor-pointer list-none items-center justify-between text-[13.5px] font-medium text-foreground/85 select-none">
+                  <span className="flex items-center gap-1.5">
+                    <GitBranch className="size-4 text-[var(--champagne-icon)]" />
+                    备选多开局（{alternateGreetings.length} 个）
+                  </span>
+                  <ChevronDown className="size-4 text-muted-foreground transition-transform duration-150 group-open:rotate-180" />
+                </summary>
+                <div className="mt-3.5 space-y-3">
+                  <p className="text-[12px] leading-relaxed text-muted-foreground">
+                    兼容酒馆卡多开场白；在聊天页顶部点平行线按钮即可任选一个开局开启独立 IF 线新存档。
+                  </p>
+                  {alternateGreetings.map((alt, idx) => (
+                    <div
+                      key={alt.id}
+                      className="space-y-2 rounded-2xl bg-background p-3 shadow-2xs"
+                    >
+                      <div className="flex items-center gap-2">
+                        <input
+                          type="text"
+                          value={alt.title}
+                          onChange={(e) => {
+                            const next = [...alternateGreetings]
+                            next[idx] = { ...alt, title: e.target.value }
+                            setAlternateGreetings(next)
+                            setNotice(null)
+                          }}
+                          placeholder="开局名称（如：十年重逢 IF 线）"
+                          className="h-8 min-w-0 flex-1 rounded-lg bg-secondary px-2.5 text-[13.5px] font-medium text-foreground outline-none"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const next = [...alternateGreetings]
+                            next[idx] = {
+                              ...alt,
+                              mode: alt.mode === 'scene' ? 'im' : 'scene',
+                            }
+                            setAlternateGreetings(next)
+                            setNotice(null)
+                          }}
+                          className="h-8 shrink-0 rounded-lg bg-secondary px-2.5 text-[12px] font-medium text-foreground/85"
+                        >
+                          {alt.mode === 'scene' ? '剧情模式' : '线上模式'}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setAlternateGreetings(
+                              alternateGreetings.filter((g) => g.id !== alt.id),
+                            )
+                            setNotice(null)
+                          }}
+                          aria-label="删除开局"
+                          className="flex size-7 items-center justify-center rounded-full text-muted-foreground hover:text-destructive"
+                        >
+                          <Trash2 className="size-3.5" />
+                        </button>
+                      </div>
+                      <textarea
+                        rows={3}
+                        value={alt.content}
+                        onChange={(e) => {
+                          const next = [...alternateGreetings]
+                          next[idx] = { ...alt, content: e.target.value }
+                          setAlternateGreetings(next)
+                          setNotice(null)
+                        }}
+                        placeholder="该平行开局的第一句/第一段开场白"
+                        className="w-full resize-none rounded-lg bg-secondary/70 px-2.5 py-2 text-[13px] leading-relaxed text-foreground outline-none"
+                      />
+                    </div>
+                  ))}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setAlternateGreetings([
+                        ...alternateGreetings,
+                        {
+                          id: createId(),
+                          title: `平行开局 ${alternateGreetings.length + 2}`,
+                          mode: 'scene',
+                          content: '',
+                        },
+                      ])
+                      setNotice(null)
+                    }}
+                    className="flex h-9 w-full items-center justify-center gap-1 rounded-xl bg-background text-[13px] font-medium text-foreground shadow-2xs active:scale-[0.99]"
+                  >
+                    <Plus className="size-3.5" />
+                    新增备选开局
+                  </button>
+                </div>
+              </details>
+
               {/* 我对 TA 的专属身份 */}
               <section className="space-y-2">
                 <div className="flex items-center justify-between">
@@ -475,6 +833,39 @@ function CharacterDetailForm({
                 </div>
               </div>
 
+              {/* 线上伴生：屏幕另一头微剧情开关 */}
+              <div className="flex items-center justify-between gap-4 rounded-2xl bg-secondary/65 px-4 py-3.5">
+                <div className="min-w-0">
+                  <p className="flex items-center gap-1.5 text-[14.5px] font-medium text-foreground">
+                    <Eye className="size-4 text-[var(--champagne-icon)]" />
+                    屏幕另一头的现场
+                  </p>
+                  <p className="mt-0.5 text-[12.5px] leading-snug text-muted-foreground">
+                    线上聊天时伴生记录 TA 发消息时的环境与微表情，平时隐藏，点顶栏眼睛一键展开
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={enableBehindScene}
+                  onClick={() => {
+                    setEnableBehindScene((v) => !v)
+                    setNotice(null)
+                  }}
+                  className={cn(
+                    'relative h-7 w-12 shrink-0 rounded-full transition-colors',
+                    enableBehindScene ? 'bg-primary' : 'bg-border',
+                  )}
+                >
+                  <span
+                    className={cn(
+                      'absolute top-0.5 left-0.5 size-6 rounded-full bg-background shadow-sm transition-transform',
+                      enableBehindScene && 'translate-x-5',
+                    )}
+                  />
+                </button>
+              </div>
+
               {/* 线上未发出心声开关 */}
               <div className="flex items-center justify-between gap-4 rounded-2xl bg-secondary/65 px-4 py-3.5">
                 <div className="min-w-0">
@@ -507,6 +898,30 @@ function CharacterDetailForm({
                   />
                 </button>
               </div>
+              {/* 导出分享角色卡（兼容 SillyTavern V2） */}
+              <section className="space-y-2 pt-1">
+                <h2 className="text-[12.5px] font-medium text-muted-foreground">
+                  导出与分享角色卡（含世界书与多开局）
+                </h2>
+                <div className="flex gap-2">
+                  <button
+                    type="button"
+                    disabled={exportingCard}
+                    onClick={() => void handleExportPngCard()}
+                    className="flex h-11 flex-1 items-center justify-center gap-1.5 rounded-2xl bg-secondary/75 px-3 text-[13.5px] font-medium text-foreground transition-colors active:bg-secondary disabled:opacity-50"
+                  >
+                    <Download className="size-4 text-[var(--champagne-icon)]" />
+                    {exportingCard ? '生成中…' : '导出 PNG 角色名片'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleExportJsonCard}
+                    className="flex h-11 items-center justify-center gap-1.5 rounded-2xl bg-secondary/75 px-4 text-[13.5px] font-medium text-foreground transition-colors active:bg-secondary"
+                  >
+                    JSON
+                  </button>
+                </div>
+              </section>
             </>
           )}
 
@@ -613,8 +1028,8 @@ export function CharacterDetailPage() {
     <AppViewport>
       {hydrated && conversation && contact ? (
         <CharacterDetailForm
-          key={contact.id}
-          conversationId={conversationId}
+          key={`${contact.id}:${conversation.id}`}
+          conversation={conversation}
           contact={contact}
         />
       ) : (

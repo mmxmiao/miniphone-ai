@@ -4,16 +4,15 @@ import { Link } from 'react-router-dom'
 
 import { ContactAvatar } from '@/components/chat/ContactAvatar'
 import { ConversationRow } from '@/components/chat/ConversationRow'
-import { MomentModal } from '@/components/moment/MomentModal'
 import { ScrollArea } from '@/components/ui/scroll-area'
 import { useMessageSearch } from '@/hooks/useMessageSearch'
-import { isMomentFresh } from '@/lib/moment/generate'
+import { ASSISTANT_ID } from '@/lib/assistant/character'
+import { formatAssistantSessionTitle } from '@/lib/utils'
 import { useChatStore } from '@/stores/chatStore'
 
 export function MessagesPage() {
   const [query, setQuery] = useState('')
   const [unreadOnly, setUnreadOnly] = useState(false)
-  const [momentContactId, setMomentContactId] = useState<string | null>(null)
 
   const conversations = useChatStore((s) => s.conversations)
   const contacts = useChatStore((s) => s.contacts)
@@ -30,20 +29,58 @@ export function MessagesPage() {
     [conversations],
   )
 
+  const branchCountByContact = useMemo(() => {
+    const counts = new Map<string, number>()
+    for (const conv of conversations) {
+      counts.set(conv.contactId, (counts.get(conv.contactId) ?? 0) + 1)
+    }
+    return counts
+  }, [conversations])
+
+  const latestConvByContact = useMemo(() => {
+    const map = new Map<string, string>()
+    const byRecent = [...conversations].sort((a, b) => b.updatedAt - a.updatedAt)
+    for (const conv of byRecent) {
+      if (!map.has(conv.contactId)) {
+        map.set(conv.contactId, conv.id)
+      }
+    }
+    return map
+  }, [conversations])
+
   const sorted = useMemo(() => {
     const q = query.trim().toLowerCase()
-    return [...conversations]
-      .sort((a, b) => b.updatedAt - a.updatedAt)
-      .filter((conv) => {
-        if (unreadOnly && conv.unread === 0) return false
-        if (!q) return true
-        const contact = contactMap.get(conv.contactId)
-        return (
-          contact?.name.toLowerCase().includes(q) ||
-          conv.lastMessage.toLowerCase().includes(q) ||
-          searchHits.has(conv.id)
-        )
+    const byRecent = [...conversations].sort((a, b) => b.updatedAt - a.updatedAt)
+
+    // 未搜索时：每个角色与小助手在最近对话列表只展示 1 条代表入口（多条平行宇宙 IF 线不刷屏）
+    let baseList = byRecent
+    if (!q) {
+      const seenContacts = new Set<string>()
+      const assistantList = byRecent.filter((c) => c.contactId === ASSISTANT_ID)
+      const representativeAssistant =
+        assistantList.find((c) => !c.isDraft) ?? assistantList[0]
+
+      baseList = byRecent.filter((c) => {
+        if (c.contactId === ASSISTANT_ID) {
+          return c.id === representativeAssistant?.id
+        }
+        if (seenContacts.has(c.contactId)) return false
+        seenContacts.add(c.contactId)
+        return true
       })
+    }
+
+    return baseList.filter((conv) => {
+      if (unreadOnly && conv.unread === 0) return false
+      if (!q) return true
+      const contact = contactMap.get(conv.contactId)
+      return (
+        contact?.name.toLowerCase().includes(q) ||
+        conv.title?.toLowerCase().includes(q) ||
+        conv.lastMessage.toLowerCase().includes(q) ||
+        searchHits.has(conv.id)
+      )
+    })
   }, [conversations, contactMap, query, unreadOnly, searchHits])
 
   return (
@@ -106,81 +143,54 @@ export function MessagesPage() {
 
       <ScrollArea className="min-h-0 flex-1">
         <div className="pb-6">
-          {/* 我的角色快捷栏：首位为虚线加号新建入口，点击自定义角色查看「此刻在做什么」 */}
+          {/* 我的角色快捷栏：点头像直接进入当前活跃会话聊天，干净利落 */}
           {!query.trim() && !unreadOnly ? (
             <section className="mb-5">
               <div className="flex items-center justify-between px-6">
                 <h2 className="text-[13.5px] font-medium text-muted-foreground">
                   我的角色
                 </h2>
-                <span className="text-[12.5px] font-medium text-badge-soft-fg">
-                  {contacts.some((c) => !c.isAssistant)
-                    ? '点头像看 TA 此刻'
-                    : `${contacts.length} 位`}
+                <span className="text-[12.5px] font-medium text-muted-foreground/80">
+                  {contacts.length} 位
                 </span>
               </div>
 
               <div className="no-scrollbar mt-3.5 flex gap-5 overflow-x-auto px-6 pb-1">
-                {/* 首位：虚线圆圈 + 加号，点击新增角色 */}
                 <Link
                   to="/contacts/new"
-                  aria-label="新建角色"
+                  aria-label="新建或导入角色"
                   className="flex w-[70px] shrink-0 flex-col items-center gap-2 transition-transform active:scale-95"
                 >
                   <span className="flex size-[67px] items-center justify-center rounded-full border-[1.5px] border-dashed border-muted-foreground/45 bg-secondary/45 text-muted-foreground transition-colors active:bg-secondary">
                     <Plus className="size-6 stroke-[1.8]" />
                   </span>
                   <span className="w-full truncate text-center text-[13px] font-medium text-muted-foreground">
-                    新建角色
+                    新建/导入
                   </span>
                 </Link>
 
                 {contacts.map((contact) => {
-                  const conv = conversations.find((c) => c.contactId === contact.id)
-                  const target = conv ? `/chat/${conv.id}` : `/chat/${contact.id}`
-                  const freshMoment = isMomentFresh(contact.latestMoment)
-                    ? contact.latestMoment
-                    : undefined
-
-                  if (contact.isAssistant) {
-                    return (
-                      <Link
-                        key={contact.id}
-                        to={target}
-                        className="flex w-[70px] shrink-0 flex-col items-center gap-2 transition-transform active:scale-95"
-                      >
-                        <ContactAvatar contact={contact} size="lg" ring="muted" />
-                        <span className="w-full truncate text-center text-[13px] font-medium text-foreground/90">
-                          {contact.name}
-                        </span>
-                      </Link>
-                    )
-                  }
+                  const latestConvId =
+                    latestConvByContact.get(contact.id) ?? contact.id
+                  const target = contact.isAssistant
+                    ? '/chat/assistant/new'
+                    : `/chat/${latestConvId}`
 
                   return (
-                    <button
+                    <Link
                       key={contact.id}
-                      type="button"
-                      onClick={() => setMomentContactId(contact.id)}
-                      aria-label={`查看${contact.name}此刻在做什么`}
-                      className="flex w-[70px] shrink-0 flex-col items-center gap-1.5 text-center transition-transform active:scale-95"
+                      to={target}
+                      className="flex w-[70px] shrink-0 flex-col items-center gap-2 transition-transform active:scale-95"
                     >
-                      <span className="relative">
-                        <ContactAvatar contact={contact} size="lg" ring="accent" />
-                        <span
-                          aria-hidden
-                          className="absolute right-0.5 bottom-0.5 size-3 rounded-full border-2 border-background bg-[var(--champagne-icon)]"
-                        />
-                      </span>
-                      <span className="w-full truncate text-[13px] font-medium text-foreground/90">
+                      <ContactAvatar
+                        contact={contact}
+                        size="lg"
+                        ring={contact.isAssistant ? 'muted' : 'accent'}
+                      />
+                      <span className="w-full truncate text-center text-[13px] font-medium text-foreground/90">
                         {contact.name}
                       </span>
-                      {freshMoment ? (
-                        <span className="-mt-1 w-full truncate text-[10.5px] text-badge-soft-fg/85">
-                          {freshMoment.location}
-                        </span>
-                      ) : null}
-                    </button>
+                    </Link>
                   )
                 })}
               </div>
@@ -200,13 +210,38 @@ export function MessagesPage() {
                 {sorted.map((conversation) => {
                   const contact = contactMap.get(conversation.contactId)
                   if (!contact) return null
+                  const searching = Boolean(query.trim())
+                  const isAssistantConv = Boolean(contact.isAssistant)
+                  const branchCount = branchCountByContact.get(contact.id) ?? 1
+
+                  let titleSuffix: string | undefined
+                  if (searching && isAssistantConv) {
+                    titleSuffix =
+                      conversation.title ??
+                      formatAssistantSessionTitle(
+                        conversation.createdAt ?? conversation.updatedAt,
+                      )
+                  } else if (!isAssistantConv && (branchCount > 1 || (conversation.title && conversation.title !== '主线'))) {
+                    const branchLabel = conversation.title || '主线'
+                    titleSuffix =
+                      !searching && branchCount > 1
+                        ? `${branchLabel} · ${branchCount}线`
+                        : branchLabel
+                  }
+
                   return (
                     <ConversationRow
                       key={conversation.id}
                       conversation={conversation}
                       contact={contact}
+                      to={
+                        isAssistantConv && !searching
+                          ? '/chat/assistant/new'
+                          : `/chat/${conversation.id}`
+                      }
+                      titleSuffix={titleSuffix}
                       snippet={
-                        query.trim()
+                        searching
                           ? searchHits.get(conversation.id)?.snippet
                           : undefined
                       }
@@ -224,11 +259,6 @@ export function MessagesPage() {
           </section>
         </div>
       </ScrollArea>
-
-      <MomentModal
-        contactId={momentContactId}
-        onClose={() => setMomentContactId(null)}
-      />
     </div>
   )
 }

@@ -1,12 +1,14 @@
 import {
   AlertCircle,
+  BookMarked,
   BookOpen,
   Check,
   ChevronDown,
   Clapperboard,
+  Eye,
+  GitBranch,
   MapPin,
   MoreHorizontal,
-  Pencil,
   RotateCw,
   SlidersHorizontal,
   Sparkles,
@@ -27,13 +29,21 @@ type MessageBubbleProps = {
   message: ChatMessage
   contact: Contact
   userProfile: UserProfile
-  isLatestAssistant?: boolean
   isFreshDraft?: boolean
-  generating?: boolean
+  /** 线上模式是否展开「屏幕另一头」的伴生微剧情与潜台词 */
+  revealBehind?: boolean
   onRetry?: (messageId: string) => void
   onDraftAction?: (messageId: string, draft: CharacterDraft, action: DraftAction) => void
   onOpenMenu?: (message: ChatMessage, mode?: 'menu' | 'edit') => void
-  onRegenerate?: (messageId: string) => void
+}
+
+type PressHandlers = {
+  onPointerDown?: (e: React.PointerEvent) => void
+  onPointerMove?: (e: React.PointerEvent) => void
+  onPointerUp?: () => void
+  onPointerCancel?: () => void
+  onClickCapture?: (e: React.MouseEvent) => void
+  onContextMenu?: (e: React.MouseEvent) => void
 }
 
 const AI_BUBBLE =
@@ -105,12 +115,26 @@ function ModeDivider({ message }: { message: ChatMessage }) {
 }
 
 /** 剧情模式下角色的叙述：无气泡、无头像，像小说旁白 */
-function SceneNarration({ message }: { message: ChatMessage }) {
+function SceneNarration({
+  message,
+  pressHandlers,
+  pressing,
+}: {
+  message: ChatMessage
+  pressHandlers: PressHandlers
+  pressing: boolean
+}) {
   const streaming = message.status === 'streaming'
   const hasText = message.content.length > 0
 
   return (
-    <div className="w-full px-1">
+    <div
+      className={cn(
+        'w-full px-1 transition-opacity duration-150',
+        pressing && 'opacity-75',
+      )}
+      {...pressHandlers}
+    >
       {streaming && !hasText ? (
         <div className="text-muted-foreground">
           <TypingDots label="剧情生成中" />
@@ -146,51 +170,102 @@ function AssistantRow({
   )
 }
 
-/** 长按/右键交互挂钩：移动端长按 380ms、桌面端右键触发消息操作菜单 */
+/** 长按/右键交互挂钩：触摸长按 380ms、桌面端右键触发消息操作菜单 */
 function useMessageMenuGesture(
   enabled: boolean,
   onTrigger: () => void,
-) {
+): { handlers: PressHandlers; pressing: boolean } {
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const resetClickGuardRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const originRef = useRef<{ x: number; y: number } | null>(null)
+  const triggeredRef = useRef(false)
+  const lastTriggeredAtRef = useRef(0)
+  const [pressing, setPressing] = useState(false)
 
-  const clear = () => {
+  const clearTimer = () => {
     if (timerRef.current) {
       clearTimeout(timerRef.current)
       timerRef.current = null
     }
     originRef.current = null
+    setPressing(false)
   }
 
-  useEffect(() => clear, [])
+  const releasePointer = () => {
+    clearTimer()
+    if (triggeredRef.current) {
+      if (resetClickGuardRef.current) clearTimeout(resetClickGuardRef.current)
+      resetClickGuardRef.current = setTimeout(() => {
+        triggeredRef.current = false
+        resetClickGuardRef.current = null
+      }, 80)
+    }
+  }
 
-  if (!enabled) return {}
+  useEffect(
+    () => () => {
+      if (timerRef.current) clearTimeout(timerRef.current)
+      if (resetClickGuardRef.current) clearTimeout(resetClickGuardRef.current)
+    },
+    [],
+  )
+
+  if (!enabled) return { handlers: {}, pressing: false }
 
   return {
-    onPointerDown: (e: React.PointerEvent) => {
-      if (e.button !== 0) return
-      originRef.current = { x: e.clientX, y: e.clientY }
-      timerRef.current = setTimeout(() => {
-        timerRef.current = null
+    pressing,
+    handlers: {
+      onPointerDown: (e: React.PointerEvent) => {
+        triggeredRef.current = false
+        if (e.button !== 0 || e.pointerType === 'mouse') return
+        const target = e.target as HTMLElement | null
+        if (target?.closest('button, a, summary, input, textarea')) return
+
+        originRef.current = { x: e.clientX, y: e.clientY }
+        setPressing(true)
+        timerRef.current = setTimeout(() => {
+          timerRef.current = null
+          triggeredRef.current = true
+          lastTriggeredAtRef.current = Date.now()
+          setPressing(false)
+          window.getSelection()?.removeAllRanges()
+          if (typeof navigator !== 'undefined' && 'vibrate' in navigator) {
+            try {
+              navigator.vibrate(10)
+            } catch {
+              // 忽略不支持震动的环境
+            }
+          }
+          onTrigger()
+        }, 380)
+      },
+      onPointerMove: (e: React.PointerEvent) => {
+        const origin = originRef.current
+        if (!origin || !timerRef.current) return
+        if (
+          Math.abs(e.clientX - origin.x) > 8 ||
+          Math.abs(e.clientY - origin.y) > 8
+        ) {
+          clearTimer()
+        }
+      },
+      onPointerUp: releasePointer,
+      onPointerCancel: releasePointer,
+      onClickCapture: (e: React.MouseEvent) => {
+        if (!triggeredRef.current) return
+        triggeredRef.current = false
+        e.preventDefault()
+        e.stopPropagation()
+      },
+      onContextMenu: (e: React.MouseEvent) => {
+        e.preventDefault()
+        if (Date.now() - lastTriggeredAtRef.current < 800) {
+          return
+        }
+        clearTimer()
+        window.getSelection()?.removeAllRanges()
         onTrigger()
-      }, 380)
-    },
-    onPointerMove: (e: React.PointerEvent) => {
-      const origin = originRef.current
-      if (!origin || !timerRef.current) return
-      if (
-        Math.abs(e.clientX - origin.x) > 8 ||
-        Math.abs(e.clientY - origin.y) > 8
-      ) {
-        clear()
-      }
-    },
-    onPointerUp: clear,
-    onPointerCancel: clear,
-    onContextMenu: (e: React.MouseEvent) => {
-      e.preventDefault()
-      clear()
-      onTrigger()
+      },
     },
   }
 }
@@ -255,26 +330,71 @@ function UnsentDraftPeek({
   )
 }
 
+/** 线上模式一键展开「屏幕另一头」时的伴生微剧情与潜台词层 */
+function BehindScreenLayer({
+  behindScene,
+  draft,
+}: {
+  behindScene?: string
+  draft?: string
+}) {
+  if (!behindScene && !draft) return null
+  return (
+    <div className="animate-draft-fade pl-[46px] pr-[30px]">
+      <div className="space-y-1.5 rounded-2xl border border-[var(--match-ring)]/55 bg-badge-soft/55 px-3.5 py-2.5">
+        <div className="flex items-center gap-1.5 text-[11px] font-medium tracking-wide text-badge-soft-fg/85">
+          <Eye className="size-3 text-[var(--champagne-icon)]" />
+          <span>屏幕另一头</span>
+        </div>
+        {behindScene ? (
+          <p className="text-[13px] leading-[1.68] text-foreground/82">
+            {behindScene}
+          </p>
+        ) : null}
+        {draft ? (
+          <p className="flex items-baseline gap-1.5 border-t border-[var(--match-ring)]/35 pt-1.5 text-[12px] leading-snug text-badge-soft-fg">
+            <Sparkles className="size-3 shrink-0 translate-y-0.5 text-[var(--champagne-icon)]" />
+            <span className="italic line-through decoration-badge-soft-fg/45">
+              {draft}
+            </span>
+          </p>
+        ) : null}
+      </div>
+    </div>
+  )
+}
+
 /** 线上模式下角色的回复：按空行拆成多个气泡 */
 function ImAssistantMessage({
   message,
   contact,
   isFreshDraft = false,
+  revealBehind = false,
+  pressHandlers = {},
+  pressing = false,
 }: {
   message: ChatMessage
   contact: Contact
   isFreshDraft?: boolean
+  revealBehind?: boolean
+  pressHandlers?: PressHandlers
+  pressing?: boolean
 }) {
   const streaming = message.status === 'streaming'
   const bubbles = splitBubbles(message.content)
   const draft = message.unsentDraft
+  const behindScene = message.behindScene
+
+  const companionLayer = revealBehind ? (
+    <BehindScreenLayer behindScene={behindScene} draft={draft} />
+  ) : draft ? (
+    <UnsentDraftPeek draft={draft} isFresh={isFreshDraft} streaming={streaming} />
+  ) : null
 
   if (bubbles.length === 0) {
     return (
       <div className="flex w-full flex-col gap-1.5">
-        {draft ? (
-          <UnsentDraftPeek draft={draft} isFresh={isFreshDraft} streaming={streaming} />
-        ) : null}
+        {companionLayer}
         <AssistantRow contact={contact} showAvatar>
           <div className={cn(BUBBLE_BASE, AI_BUBBLE, 'rounded-bl-[6px] px-4 py-2.5')}>
             <TypingDots />
@@ -286,9 +406,7 @@ function ImAssistantMessage({
 
   return (
     <div className="flex w-full flex-col gap-1.5">
-      {draft ? (
-        <UnsentDraftPeek draft={draft} isFresh={isFreshDraft} streaming={streaming} />
-      ) : null}
+      {companionLayer}
       {bubbles.map((text, index) => {
         const isFirst = index === 0
         const isLast = index === bubbles.length - 1
@@ -298,9 +416,11 @@ function ImAssistantMessage({
               className={cn(
                 BUBBLE_BASE,
                 AI_BUBBLE,
-                'px-4 py-2.5',
+                'px-4 py-2.5 transition-transform duration-150',
                 isLast ? 'rounded-bl-[6px]' : 'rounded-bl-[22px]',
+                pressing && 'scale-[0.98] opacity-90',
               )}
+              {...pressHandlers}
             >
               <p className="whitespace-pre-wrap">
                 {text}
@@ -333,13 +453,26 @@ function CharacterDraftBubble({
   message,
   contact,
   onDraftAction,
+  pressHandlers = {},
+  pressing = false,
 }: {
   message: ChatMessage
   contact: Contact
   onDraftAction?: (messageId: string, draft: CharacterDraft, action: DraftAction) => void
+  pressHandlers?: PressHandlers
+  pressing?: boolean
 }) {
   const draft = message.characterDraft
-  if (!draft) return <ImAssistantMessage message={message} contact={contact} />
+  if (!draft) {
+    return (
+      <ImAssistantMessage
+        message={message}
+        contact={contact}
+        pressHandlers={pressHandlers}
+        pressing={pressing}
+      />
+    )
+  }
 
   const created = draft.status === 'created' && Boolean(draft.contactId)
   const hasIntro = message.content.trim().length > 0
@@ -355,14 +488,28 @@ function CharacterDraftBubble({
     <div className="flex w-full flex-col gap-2">
       {hasIntro ? (
         <AssistantRow contact={contact} showAvatar>
-          <div className={cn(BUBBLE_BASE, AI_BUBBLE, 'rounded-bl-[6px] px-4 py-2.5')}>
+          <div
+            className={cn(
+              BUBBLE_BASE,
+              AI_BUBBLE,
+              'rounded-bl-[6px] px-4 py-2.5 transition-transform duration-150',
+              pressing && 'scale-[0.98] opacity-90',
+            )}
+            {...pressHandlers}
+          >
             <p className="whitespace-pre-wrap">{message.content}</p>
           </div>
         </AssistantRow>
       ) : null}
 
       <AssistantRow contact={contact} showAvatar={!hasIntro}>
-        <article className="min-w-0 flex-1 max-w-[min(100%,22rem)] overflow-hidden rounded-[22px] border border-border/90 bg-background p-4 shadow-[0_2px_10px_rgba(0,0,0,0.03)]">
+        <article
+          className={cn(
+            'min-w-0 flex-1 max-w-[min(100%,22rem)] overflow-hidden rounded-[22px] border border-border/90 bg-background p-4 shadow-[0_2px_10px_rgba(0,0,0,0.03)] transition-transform duration-150',
+            pressing && 'scale-[0.99] opacity-90',
+          )}
+          {...pressHandlers}
+        >
           {/* 角色头 */}
           <div className="flex items-center gap-3">
             <ContactAvatar contact={previewContact} size="sm" />
@@ -387,6 +534,32 @@ function CharacterDraftBubble({
             </span>
           </div>
 
+          {/* 原作检索来源与世界书/多开局统计徽标 */}
+          {draft.canonSource ||
+          (draft.worldBook && draft.worldBook.length > 0) ||
+          (draft.alternateGreetings && draft.alternateGreetings.length > 0) ? (
+            <div className="mt-2.5 flex flex-wrap gap-1.5">
+              {draft.canonSource ? (
+                <span className="inline-flex items-center gap-1 rounded-full bg-badge-soft px-2.5 py-0.5 text-[11px] font-medium text-badge-soft-fg">
+                  <Sparkles className="size-3 text-[var(--champagne-icon)]" />
+                  检索自：{draft.canonSource}
+                </span>
+              ) : null}
+              {draft.worldBook && draft.worldBook.length > 0 ? (
+                <span className="inline-flex items-center gap-1 rounded-full bg-secondary px-2.5 py-0.5 text-[11px] font-medium text-foreground/80">
+                  <BookMarked className="size-3 text-[var(--champagne-icon)]" />
+                  世界书 {draft.worldBook.length} 条
+                </span>
+              ) : null}
+              {draft.alternateGreetings && draft.alternateGreetings.length > 0 ? (
+                <span className="inline-flex items-center gap-1 rounded-full bg-secondary px-2.5 py-0.5 text-[11px] font-medium text-foreground/80">
+                  <GitBranch className="size-3 text-[var(--champagne-icon)]" />
+                  含 {draft.alternateGreetings.length} 个平行开局
+                </span>
+              ) : null}
+            </div>
+          ) : null}
+
           {/* 开场预览 */}
           <div className="mt-3 space-y-2.5 rounded-2xl bg-secondary/65 p-3">
             <DraftBlock label="线上开场" text={draft.greeting} />
@@ -398,13 +571,35 @@ function CharacterDraftBubble({
           {/* 完整人设折叠区 */}
           <details className="group mt-3">
             <summary className="flex cursor-pointer list-none items-center justify-between text-[12.5px] font-medium text-muted-foreground select-none">
-              <span>查看完整角色设定</span>
+              <span>查看完整人设、世界书与多开局</span>
               <ChevronDown className="size-4 transition-transform duration-150 group-open:rotate-180" />
             </summary>
             <div className="mt-2.5 space-y-2.5 border-t border-border/70 pt-2.5">
               <DraftBlock label="共用人设" text={draft.characterPrompt} />
               <DraftBlock label="线上口吻" text={draft.imPrompt} />
               <DraftBlock label="线下剧情" text={draft.scenePrompt} />
+              {draft.worldBook && draft.worldBook.length > 0 ? (
+                <DraftBlock
+                  label={`世界书（${draft.worldBook.length} 条）`}
+                  text={draft.worldBook
+                    .map(
+                      (e) =>
+                        `· 【${e.title}】(${e.constant ? '常驻' : e.keywords.join('/')})：${e.content}`,
+                    )
+                    .join('\n')}
+                />
+              ) : null}
+              {draft.alternateGreetings && draft.alternateGreetings.length > 0 ? (
+                <DraftBlock
+                  label={`备选平行开局（${draft.alternateGreetings.length} 个）`}
+                  text={draft.alternateGreetings
+                    .map(
+                      (g) =>
+                        `· 【${g.title} · ${g.mode === 'scene' ? '剧情' : '线上'}】${g.content}`,
+                    )
+                    .join('\n\n')}
+                />
+              ) : null}
             </div>
           </details>
 
@@ -470,37 +665,68 @@ function CharacterDraftBubble({
 function AssistantActionBubble({
   message,
   contact,
+  pressHandlers = {},
+  pressing = false,
 }: {
   message: ChatMessage
   contact: Contact
+  pressHandlers?: PressHandlers
+  pressing?: boolean
 }) {
   const navigate = useNavigate()
   const action = message.assistantAction
-  if (!action) return <ImAssistantMessage message={message} contact={contact} />
+  if (!action) {
+    return (
+      <ImAssistantMessage
+        message={message}
+        contact={contact}
+        pressHandlers={pressHandlers}
+        pressing={pressing}
+      />
+    )
+  }
 
   const isScene = action.type === 'scene_launched'
+  const isBranch = action.type === 'branch_created'
+  const targetConvId = action.conversationId ?? action.contactId
   const hasIntro = message.content.trim().length > 0
 
   return (
     <div className="flex w-full flex-col gap-2">
       {hasIntro ? (
         <AssistantRow contact={contact} showAvatar>
-          <div className={cn(BUBBLE_BASE, AI_BUBBLE, 'rounded-bl-[6px] px-4 py-2.5')}>
+          <div
+            className={cn(
+              BUBBLE_BASE,
+              AI_BUBBLE,
+              'rounded-bl-[6px] px-4 py-2.5 transition-transform duration-150',
+              pressing && 'scale-[0.98] opacity-90',
+            )}
+            {...pressHandlers}
+          >
             <p className="whitespace-pre-wrap">{message.content}</p>
           </div>
         </AssistantRow>
       ) : null}
 
       <AssistantRow contact={contact} showAvatar={!hasIntro}>
-        <article className="min-w-0 flex-1 max-w-[min(100%,22rem)] overflow-hidden rounded-[22px] border border-border/90 bg-background p-4 shadow-[0_2px_12px_rgba(0,0,0,0.04)]">
+        <article
+          className={cn(
+            'min-w-0 flex-1 max-w-[min(100%,22rem)] overflow-hidden rounded-[22px] border border-border/90 bg-background p-4 shadow-[0_2px_12px_rgba(0,0,0,0.04)] transition-transform duration-150',
+            pressing && 'scale-[0.99] opacity-90',
+          )}
+          {...pressHandlers}
+        >
           <div className="flex items-center justify-between gap-2">
             <span className="inline-flex items-center gap-1.5 rounded-full bg-badge-soft px-2.5 py-1 text-[11.5px] font-medium text-badge-soft-fg">
-              {isScene ? (
+              {isBranch ? (
+                <GitBranch className="size-3.5 text-[var(--champagne-icon)]" />
+              ) : isScene ? (
                 <Clapperboard className="size-3.5 text-[var(--champagne-icon)]" />
               ) : (
                 <SlidersHorizontal className="size-3.5 text-[var(--champagne-icon)]" />
               )}
-              {isScene ? '剧本已就位' : '人设已调教'}
+              {isBranch ? '平行线已开启' : isScene ? '剧本已就位' : '人设已调教'}
             </span>
             {action.location ? (
               <span className="inline-flex min-w-0 items-center gap-1 truncate text-[11.5px] text-muted-foreground">
@@ -527,18 +753,24 @@ function AssistantActionBubble({
           <div className="mt-3.5 flex gap-2">
             <button
               type="button"
-              onClick={() => navigate(`/chat/${action.contactId}`)}
+              onClick={() => navigate(`/chat/${targetConvId}`)}
               className="flex flex-1 items-center justify-center gap-1.5 rounded-full bg-[var(--user-bubble)] px-3.5 py-2 text-[13px] font-medium text-[var(--user-bubble-foreground)] transition-transform active:scale-95"
             >
-              {isScene ? <BookOpen className="size-3.5 stroke-[2]" /> : null}
-              {isScene
-                ? `推门去找 ${action.contactName}`
-                : `去和 ${action.contactName} 聊聊`}
+              {isBranch ? (
+                <GitBranch className="size-3.5 stroke-[2]" />
+              ) : isScene ? (
+                <BookOpen className="size-3.5 stroke-[2]" />
+              ) : null}
+              {isBranch
+                ? `进入「${action.title}」`
+                : isScene
+                  ? `推门去找 ${action.contactName}`
+                  : `去和 ${action.contactName} 聊聊`}
             </button>
-            {!isScene ? (
+            {!isScene && !isBranch ? (
               <button
                 type="button"
-                onClick={() => navigate(`/chat/${action.contactId}/info`)}
+                onClick={() => navigate(`/chat/${targetConvId}/info`)}
                 className="rounded-full bg-secondary px-3.5 py-2 text-[13px] font-medium text-foreground transition-transform active:scale-95"
               >
                 看资料
@@ -608,9 +840,13 @@ function ErrorMessage({
 function UserMessage({
   message,
   userProfile,
+  pressHandlers = {},
+  pressing = false,
 }: {
   message: ChatMessage
   userProfile: UserProfile
+  pressHandlers?: PressHandlers
+  pressing?: boolean
 }) {
   const imageUrl = useMessageImage(message.imageId)
   const hasText = message.content.length > 0
@@ -624,14 +860,18 @@ function UserMessage({
           className={cn(
             BUBBLE_BASE,
             USER_BUBBLE,
+            'transition-transform duration-150',
             isImage && !hasText ? 'p-1.5' : 'px-4 py-2.5',
+            pressing && 'scale-[0.98] opacity-90',
           )}
+          {...pressHandlers}
         >
           {isImage ? (
             imageUrl ? (
               <img
                 src={imageUrl}
                 alt="聊天图片"
+                draggable={false}
                 className={cn(
                   'max-h-64 w-full rounded-[16px] object-cover',
                   hasText && 'mb-2',
@@ -653,13 +893,11 @@ function MessageBubbleImpl({
   message,
   contact,
   userProfile,
-  isLatestAssistant = false,
   isFreshDraft = false,
-  generating = false,
+  revealBehind = false,
   onRetry,
   onDraftAction,
   onOpenMenu,
-  onRegenerate,
 }: MessageBubbleProps) {
   const menuEnabled =
     Boolean(onOpenMenu) &&
@@ -667,103 +905,76 @@ function MessageBubbleImpl({
     message.status !== 'streaming' &&
     message.status !== 'error'
 
-  const gesture = useMessageMenuGesture(menuEnabled, () => {
-    onOpenMenu?.(message, 'menu')
-  })
+  const { handlers: pressHandlers, pressing } = useMessageMenuGesture(
+    menuEnabled,
+    () => {
+      onOpenMenu?.(message, 'menu')
+    },
+  )
 
   if (message.kind === 'modeSwitch') return <ModeDivider message={message} />
   if (message.status === 'error') {
     return <ErrorMessage message={message} contact={contact} onRetry={onRetry} />
   }
 
-  const showQuickBar =
-    isLatestAssistant &&
-    menuEnabled &&
-    !generating &&
-    message.kind === 'text'
-
   let body: React.ReactNode
   if (message.role === 'user') {
-    body = <UserMessage message={message} userProfile={userProfile} />
+    body = (
+      <UserMessage
+        message={message}
+        userProfile={userProfile}
+        pressHandlers={pressHandlers}
+        pressing={pressing}
+      />
+    )
   } else if (message.kind === 'characterDraft') {
     body = (
       <CharacterDraftBubble
         message={message}
         contact={contact}
         onDraftAction={onDraftAction}
+        pressHandlers={pressHandlers}
+        pressing={pressing}
       />
     )
   } else if (message.kind === 'assistantAction') {
-    body = <AssistantActionBubble message={message} contact={contact} />
+    body = (
+      <AssistantActionBubble
+        message={message}
+        contact={contact}
+        pressHandlers={pressHandlers}
+        pressing={pressing}
+      />
+    )
   } else if (message.channel === 'scene') {
-    body = <SceneNarration message={message} />
+    body = (
+      <SceneNarration
+        message={message}
+        pressHandlers={pressHandlers}
+        pressing={pressing}
+      />
+    )
   } else {
     body = (
       <ImAssistantMessage
         message={message}
         contact={contact}
         isFreshDraft={isFreshDraft}
+        revealBehind={revealBehind}
+        pressHandlers={pressHandlers}
+        pressing={pressing}
       />
     )
   }
 
   return (
     <div
-      className="group relative flex w-full flex-col gap-1 select-text"
-      {...gesture}
+      className="chat-pressable group relative flex w-full flex-col gap-1"
+      onContextMenu={menuEnabled ? (e) => e.preventDefault() : undefined}
     >
       {body}
 
-      {/* 最新一条 AI 回复下方的极简快捷操作栏，降低发现门槛 */}
-      {showQuickBar ? (
-        <div
-          className={cn(
-            'flex items-center gap-1 pt-0.5 text-muted-foreground/75',
-            message.channel === 'scene' ? 'px-1' : 'pl-[46px]',
-          )}
-        >
-          {onRegenerate ? (
-            <button
-              type="button"
-              onClick={(e) => {
-                e.stopPropagation()
-                onRegenerate(message.id)
-              }}
-              aria-label="重生成回复"
-              title="重生成回复"
-              className="flex items-center gap-1 rounded-full px-2 py-1 text-[11.5px] font-medium transition-colors hover:bg-secondary hover:text-foreground active:scale-95"
-            >
-              <RotateCw className="size-3 stroke-[2]" />
-              重生成
-            </button>
-          ) : null}
-          <button
-            type="button"
-            onClick={(e) => {
-              e.stopPropagation()
-              onOpenMenu?.(message, 'edit')
-            }}
-            aria-label="编辑回复"
-            title="编辑回复"
-            className="flex items-center gap-1 rounded-full px-2 py-1 text-[11.5px] font-medium transition-colors hover:bg-secondary hover:text-foreground active:scale-95"
-          >
-            <Pencil className="size-3 stroke-[2]" />
-            编辑
-          </button>
-          <button
-            type="button"
-            onClick={(e) => {
-              e.stopPropagation()
-              onOpenMenu?.(message, 'menu')
-            }}
-            aria-label="更多操作"
-            title="更多操作"
-            className="flex size-6 items-center justify-center rounded-full transition-colors hover:bg-secondary hover:text-foreground active:scale-95"
-          >
-            <MoreHorizontal className="size-3.5 stroke-[2]" />
-          </button>
-        </div>
-      ) : menuEnabled ? (
+      {menuEnabled ? (
         <button
           type="button"
           onClick={(e) => {
@@ -772,7 +983,7 @@ function MessageBubbleImpl({
           }}
           aria-label="消息操作"
           className={cn(
-            'pointer-events-none absolute top-1 hidden size-7 items-center justify-center rounded-full bg-background/90 text-muted-foreground opacity-0 shadow-xs ring-1 ring-border/70 transition-opacity sm:flex sm:group-hover:pointer-events-auto sm:group-hover:opacity-100 hover:text-foreground',
+            'pointer-events-none absolute top-1 hidden size-7 items-center justify-center rounded-full bg-background/90 text-muted-foreground opacity-0 shadow-xs ring-1 ring-border/70 transition-opacity [@media(hover:hover)_and_(pointer:fine)]:flex [@media(hover:hover)_and_(pointer:fine)]:group-hover:pointer-events-auto [@media(hover:hover)_and_(pointer:fine)]:group-hover:opacity-100 hover:text-foreground',
             message.role === 'user' ? 'left-1' : 'right-1',
           )}
         >

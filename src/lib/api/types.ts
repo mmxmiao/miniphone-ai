@@ -11,6 +11,8 @@ export interface ApiConfig {
   vision: VisionMode
   /** null 表示使用服务端默认温度 */
   temperature: number | null
+  /** 可选：专用于「联网搜原作角色」的 DeepSeek API Key；留空时若主接口为 DeepSeek 会自动复用 */
+  searchApiKey?: string
 }
 
 export type ChatContentPart =

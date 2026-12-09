@@ -76,7 +76,27 @@ function MessageActionSheetBody({
   const [draftText, setDraftText] = useState(message.content)
   const [copied, setCopied] = useState(false)
   const [confirmKind, setConfirmKind] = useState<'delete' | 'rewind' | null>(null)
+  const dialogRef = useRef<HTMLDivElement>(null)
   const textareaRef = useRef<HTMLTextAreaElement>(null)
+  const backdropDownRef = useRef(false)
+
+  useEffect(() => {
+    window.getSelection()?.removeAllRanges()
+    const raf = requestAnimationFrame(() => {
+      window.getSelection()?.removeAllRanges()
+    })
+    const el = dialogRef.current
+    const onSelectStart = (e: Event) => {
+      const target = e.target as HTMLElement | null
+      if (target?.closest('input, textarea')) return
+      e.preventDefault()
+    }
+    el?.addEventListener('selectstart', onSelectStart)
+    return () => {
+      cancelAnimationFrame(raf)
+      el?.removeEventListener('selectstart', onSelectStart)
+    }
+  }, [])
 
   useEffect(() => {
     if (mode !== 'edit') return
@@ -131,8 +151,22 @@ function MessageActionSheetBody({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-end justify-center bg-black/30 backdrop-blur-[2px]"
-      onClick={onClose}
+      ref={dialogRef}
+      className="chat-pressable fixed inset-0 z-50 flex items-end justify-center bg-black/30 backdrop-blur-[2px]"
+      onPointerDown={(e) => {
+        backdropDownRef.current = e.target === e.currentTarget
+      }}
+      onClick={(e) => {
+        if (e.target === e.currentTarget && backdropDownRef.current) {
+          onClose()
+        }
+        backdropDownRef.current = false
+      }}
+      onContextMenu={(e) => {
+        const target = e.target as HTMLElement | null
+        if (target?.closest('input, textarea')) return
+        e.preventDefault()
+      }}
       role="dialog"
       aria-modal="true"
       aria-label={mode === 'edit' ? '编辑消息' : '消息操作'}

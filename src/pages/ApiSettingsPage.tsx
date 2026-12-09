@@ -31,6 +31,7 @@ type Draft = {
   stream: boolean
   vision: VisionMode
   temperature: string
+  searchApiKey: string
 }
 
 function toDraft(config: ApiConfig | null): Draft {
@@ -42,6 +43,7 @@ function toDraft(config: ApiConfig | null): Draft {
     stream: source.stream,
     vision: source.vision,
     temperature: source.temperature === null ? '' : String(source.temperature),
+    searchApiKey: source.searchApiKey ?? '',
   }
 }
 
@@ -83,6 +85,7 @@ function ApiSettingsForm() {
   const [draft, setDraft] = useState<Draft>(() => toDraft(apiConfig))
   const [errors, setErrors] = useState<ApiConfigErrors>({})
   const [showKey, setShowKey] = useState(false)
+  const [showSearchKey, setShowSearchKey] = useState(false)
   const [models, setModels] = useState<string[]>([])
   const [modelsStatus, setModelsStatus] = useState<
     { type: 'idle' } | { type: 'loading' } | { type: 'error'; message: string }
@@ -419,6 +422,37 @@ function ApiSettingsForm() {
               placeholder="默认"
               className={FIELD_CLASS}
             />
+          </Field>
+
+          <Field
+            label="联网搜原作 · DeepSeek API Key（可选）"
+            hint="供小助手「联网搜原作角色」使用（调用 DeepSeek 官方联网搜索）。若上方主接口已选 DeepSeek，留空会自动复用主 Key。"
+          >
+            <div className="relative">
+              <input
+                type={showSearchKey ? 'text' : 'password'}
+                autoCapitalize="off"
+                autoCorrect="off"
+                autoComplete="off"
+                spellCheck={false}
+                value={draft.searchApiKey}
+                onChange={(e) => patch({ searchApiKey: e.target.value })}
+                placeholder="sk-…（仅用于小助手联网查原作资料）"
+                className={cn(FIELD_CLASS, 'pr-11')}
+              />
+              <button
+                type="button"
+                onClick={() => setShowSearchKey((v) => !v)}
+                aria-label={showSearchKey ? '隐藏搜索 Key' : '显示搜索 Key'}
+                className="absolute top-1/2 right-1.5 flex size-8 -translate-y-1/2 items-center justify-center rounded-full text-muted-foreground active:bg-background"
+              >
+                {showSearchKey ? (
+                  <EyeOff className="size-4" />
+                ) : (
+                  <Eye className="size-4" />
+                )}
+              </button>
+            </div>
           </Field>
 
           <div className="space-y-3 pt-1">

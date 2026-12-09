@@ -97,6 +97,7 @@ export const DEFAULT_API_DRAFT: ApiConfig = {
   stream: true,
   vision: 'auto',
   temperature: null,
+  searchApiKey: '',
 }
 
 type StoredApiConfig = ApiConfig & { version: number }
@@ -121,6 +122,8 @@ export function normalizeApiConfig(raw: unknown): ApiConfig | null {
   const apiKey = typeof data.apiKey === 'string' ? data.apiKey.trim() : ''
   const model = typeof data.model === 'string' ? data.model.trim() : ''
   if (!baseUrl || !apiKey || !model) return null
+  const searchApiKey =
+    typeof data.searchApiKey === 'string' ? data.searchApiKey.trim() : ''
 
   return {
     baseUrl,
@@ -129,6 +132,7 @@ export function normalizeApiConfig(raw: unknown): ApiConfig | null {
     stream: data.stream !== false,
     vision: isVisionMode(data.vision) ? data.vision : 'auto',
     temperature: parseTemperature(data.temperature),
+    ...(searchApiKey ? { searchApiKey } : {}),
   }
 }
 

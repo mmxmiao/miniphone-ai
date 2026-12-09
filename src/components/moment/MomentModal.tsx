@@ -354,6 +354,7 @@ function MomentModalBody({
               {/* 触感偷看心声卡片 */}
               <button
                 type="button"
+                onContextMenu={(e) => e.preventDefault()}
                 onPointerDown={() => {
                   pressStartRef.current = Date.now()
                   setHoldingThought(true)
@@ -368,7 +369,7 @@ function MomentModalBody({
                 onPointerLeave={() => setHoldingThought(false)}
                 onPointerCancel={() => setHoldingThought(false)}
                 className={cn(
-                  'group relative w-full overflow-hidden rounded-[22px] border px-4 py-3.5 text-left transition-all duration-200 select-none',
+                  'chat-pressable group relative w-full overflow-hidden rounded-[22px] border px-4 py-3.5 text-left transition-all duration-200',
                   thoughtVisible
                     ? 'border-[var(--champagne-icon)]/45 bg-badge-soft shadow-[0_6px_20px_rgba(181,125,112,0.12)]'
                     : 'border-[var(--match-ring)]/65 bg-badge-soft/65 hover:bg-badge-soft/85',
